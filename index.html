@@ -145,12 +145,23 @@
 
   <!-- GIGS -->
   <section id="gigs" hidden>
-    <div class="hi">Gigs</div>
+    <div class="hi" id="gigsTitle">Gigs</div>
+    <div class="seg" id="moneySeg">
+      <button data-v="gigs" class="on">Gigs</button>
+      <button data-v="inv">Invoices</button>
+    </div>
+    <div id="invView" hidden>
+      <div class="chips" id="invChips"></div>
+      <div id="invErr" class="err"></div>
+      <div id="invList"></div>
+    </div>
+    <div id="gigView">
     <div id="gigSummary"></div>
     <div class="chips" id="gigChips"></div>
     <div id="gigsErr" class="err"></div>
     <div id="gigList"></div>
     <div class="stale" id="gigsStale"></div>
+    </div>
   </section>
 
   <!-- MAIL -->
@@ -499,12 +510,14 @@
       '<div class="row" style="margin:12px 0">' +
       (g.status !== 'Paid' ? '<button class="btn" id="gPay">Mark paid</button>' : '') +
       '<button class="btn ghost" id="gEdit">Edit details</button></div>' +
+      (!g.invoice ? '<button class="btn ghost" id="gInv" style="margin-bottom:8px">Make invoice from this gig</button>' : '') +
       '<div id="gForm"></div><div class="err" id="gErr"></div>' +
       '<button class="btn ghost" id="gClose" style="margin-top:6px">Close</button>';
     openSheet(h);
     $('gClose').onclick = closeSheet;
     if ($('gPay')) $('gPay').onclick = () => payForm(g);
     $('gEdit').onclick = () => editForm(g);
+    if ($('gInv')) $('gInv').onclick = () => invoiceForm(null, g);
   }
 
   function payForm(g) {
@@ -600,7 +613,152 @@
 
   $('gigList').addEventListener('click', (e) => { const r = e.target.closest('[data-gig]'); if (r) openGig(r.dataset.gig); });
   $('gigChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; gigFilter = c.dataset.f; renderGigs(); });
-  $('addGig').onclick = openAddGig;
+  $('addGig').onclick = () => (moneyView === 'inv' ? invoiceForm(null, null) : openAddGig());
+
+  // ================= INVOICES (admin, inside the Gigs tab) =================
+  // getInvoices -> [{number, date, division, client, contact, address, emailPhone, venue, location, eventDate,
+  //   items:[{desc,qty,rate}], subtotal, deposit, total, terms, due, status, sent, paid, method, pdf, ledgerRow, notes, w9, overdue}]
+  // saveInvoice(inv) -> number   generateInvoicePdf(number) -> url   markInvoiceSent(number, date)
+  // markInvoicePaid(number, {date, method, category}) (posts to ledger)   voidInvoice(number)   setGigInvoice(gigId, number)
+  let moneyView = 'gigs';
+  let invData = null;
+  let invFilter = 'open';
+
+  function setMoneyView(v) {
+    moneyView = v;
+    $('moneySeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv';
+    $('gigsTitle').textContent = v === 'inv' ? 'Invoices' : 'Gigs';
+    if (v === 'inv') loadInvoices();
+  }
+  $('moneySeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMoneyView(b.dataset.v); });
+
+  async function loadInvoices() {
+    $('invErr').textContent = '';
+    if (invData) renderInvoices(); else $('invList').innerHTML = '<div class="empty">Loading…</div>';
+    try {
+      invData = (await call('getInvoices')) || [];
+      if (!gigsData) await loadGigs();
+      renderInvoices();
+    } catch (e) { if (handleAuthError(e)) return; $('invErr').textContent = e.message; }
+  }
+
+  const invOpen = (i) => i.status !== 'Paid' && i.status !== 'Void';
+  function renderInvoices() {
+    const all = (invData || []).slice().sort((a, b) => String(b.number).localeCompare(String(a.number)));
+    const chips = [['open', 'Open'], ['paid', 'Paid'], ['all', 'All']];
+    $('invChips').innerHTML = chips.map(([k, l]) => '<button class="chip' + (k === invFilter ? ' on' : '') + '" data-f="' + k + '">' + l + '</button>').join('');
+    const list = invFilter === 'open' ? all.filter(invOpen) : invFilter === 'paid' ? all.filter((i) => i.status === 'Paid') : all;
+    const outstanding = all.filter(invOpen).reduce((s, i) => s + (Number(i.total) || 0), 0);
+    $('invList').innerHTML =
+      '<div class="card"><h2><span>Outstanding</span><span>' + all.filter(invOpen).length + (all.filter(invOpen).length === 1 ? ' invoice' : ' invoices') + '</span></h2><div class="big ' + (outstanding ? 'warn' : '') + '">' + money(outstanding) + '</div></div>' +
+      card(chips.find((c) => c[0] === invFilter)[1], list.length, list.length ? list.map((i) =>
+        '<div class="task" data-inv="' + esc(i.number) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(i.number) + ' · ' + esc(i.client || '') + '</div>' +
+        '<div class="m"><span class="badge ' + (i.status === 'Paid' ? 'st' : i.overdue ? 'over' : '') + '">' + esc(i.overdue && invOpen(i) ? 'Overdue' : (i.status || 'Draft')) + '</span>' +
+        '<span>' + esc(dayLabel(toDate(i.date)) || i.date || '') + '</span>' + (i.division ? '<span>' + esc(i.division) + '</span>' : '') + '</div></div>' +
+        '<div class="li-right">' + money(i.total) + '</div></div>').join('') : '<div class="empty">No invoices here.</div>');
+  }
+  $('invChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; invFilter = c.dataset.f; renderInvoices(); });
+  $('invList').addEventListener('click', (e) => { const r = e.target.closest('[data-inv]'); if (r) openInvoice(r.dataset.inv); });
+
+  function openInvoice(num) {
+    const i = (invData || []).find((x) => String(x.number) === String(num)); if (!i) return;
+    const items = (i.items || []).map((x) => li(x.desc || 'Item', (x.qty || 1) + ' × ' + money(x.rate), money((Number(x.qty) || 1) * (Number(x.rate) || 0)), '')).join('');
+    const open = invOpen(i);
+    openSheet('<h3>Invoice ' + esc(i.number) + '</h3>' +
+      '<div class="sub">' + esc([i.client, i.division, dayLabel(toDate(i.date)) || i.date].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="stats" style="margin:12px 0">' + stat(money(i.total), 'Total', '') + stat(i.status || 'Draft', 'Status', i.status === 'Paid' ? 'pos' : (i.overdue ? 'warn' : '')) +
+      stat(i.due ? (dayLabel(toDate(i.due)) || i.due) : (i.terms || '—'), 'Due', i.overdue && open ? 'warn' : '') + '</div>' +
+      (items ? '<ul class="list">' + items + '</ul>' : '') +
+      (Number(i.deposit) ? '<div class="note">Deposit ' + money(i.deposit) + '</div>' : '') +
+      (i.venue || i.eventDate ? '<div class="note">' + esc([i.venue, i.location, i.eventDate ? 'Event ' + (dayLabel(toDate(i.eventDate)) || i.eventDate) : ''].filter(Boolean).join(' · ')) + '</div>' : '') +
+      (i.sent ? '<div class="note">Sent ' + esc(i.sent) + '</div>' : '') + (i.paid ? '<div class="note">Paid ' + esc(i.paid) + (i.method ? ' · ' + esc(i.method) : '') + '</div>' : '') +
+      '<div class="err" id="iErr"></div>' +
+      '<div class="row" style="margin-top:10px"><button class="btn ghost" id="iPdf">' + (i.pdf ? 'Open PDF' : 'Make PDF') + '</button>' +
+      (open && i.status !== 'Sent' ? '<button class="btn ghost" id="iSent">Mark sent</button>' : '') + '</div>' +
+      (open ? '<div class="row" style="margin-top:8px"><button class="btn" id="iPaid">Mark paid</button><button class="btn ghost" id="iVoid">Void</button></div>' : '') +
+      '<div id="iForm"></div><button class="btn ghost" id="iClose" style="margin-top:10px">Close</button>');
+    $('iClose').onclick = closeSheet;
+    $('iPdf').onclick = async () => {
+      if (i.pdf) { window.open(i.pdf, '_blank'); return; }
+      const b = $('iPdf'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try { const url = await call('generateInvoicePdf', [i.number]); i.pdf = url; b.disabled = false; b.textContent = 'Open PDF'; if (url) window.open(url, '_blank'); }
+      catch (e) { if (handleAuthError(e)) return; $('iErr').textContent = e.message; b.disabled = false; b.textContent = 'Make PDF'; }
+    };
+    if ($('iSent')) $('iSent').onclick = async () => {
+      try { await call('markInvoiceSent', [i.number, ymd(new Date())]); closeSheet(); toast('Marked sent'); loadInvoices(); }
+      catch (e) { if (handleAuthError(e)) return; $('iErr').textContent = e.message; }
+    };
+    if ($('iVoid')) $('iVoid').onclick = async () => {
+      if (!confirm('Void invoice ' + i.number + '? The number stays used.')) return;
+      try { await call('voidInvoice', [i.number]); closeSheet(); toast('Invoice voided'); loadInvoices(); }
+      catch (e) { if (handleAuthError(e)) return; $('iErr').textContent = e.message; }
+    };
+    if ($('iPaid')) $('iPaid').onclick = () => {
+      const gd = gigsData || { methods: [], categories: [], divInfo: {} };
+      const cats = (gd.categories.filter((c) => /income/i.test(c.type || '')).map((c) => c.cat));
+      const defCat = (gd.divInfo[i.division] && gd.divInfo[i.division].incomeCat) || cats[0] || '';
+      const methods = gd.methods.length ? gd.methods : ['Business Venmo', 'Check', 'Cash', 'PayPal'];
+      const defM = methods.find((m) => /business/i.test(m) && /venmo/i.test(m)) || methods[0];
+      $('iForm').innerHTML = '<div class="row" style="margin-top:10px"><div style="flex:1"><label class="f">Date paid</label><input type="date" id="ipDate" value="' + ymd(new Date()) + '"></div>' +
+        '<div style="flex:1"><label class="f">Paid by</label><select id="ipMethod">' + methods.map((m) => opt(m, defM)).join('') + '</select></div></div>' +
+        '<label class="f">Ledger category</label><select id="ipCat">' + (cats.length ? cats : [defCat]).map((c) => opt(c, defCat)).join('') + '</select>' +
+        '<p class="note">Posts ' + money(i.total) + ' to the ledger, the same as the dashboard.</p><button class="btn" id="ipSave">Save payment</button>';
+      $('ipSave').onclick = async () => {
+        const b = $('ipSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+        try { await call('markInvoicePaid', [i.number, { date: $('ipDate').value, method: $('ipMethod').value, category: $('ipCat').value }]); closeSheet(); toast('Invoice paid'); loadInvoices(); loadGigs(); loadHome(); }
+        catch (e) { if (handleAuthError(e)) return; $('iErr').textContent = e.message; b.disabled = false; b.textContent = 'Save payment'; }
+      };
+    };
+  }
+
+  function invoiceForm(_, gig) {
+    const gd = gigsData || { divisions: [], clients: [] };
+    const terms = ['Due at settlement', 'Due on receipt', 'Net 14', 'Net 30'];
+    const hourly = gig && gig.hours && gig.pay && Number.isInteger(gig.pay / gig.hours);
+    const gd0 = gig ? toDate(gig.date) : null;
+    const item = gig ? { desc: (gig.title || gig.role || 'Service') + (gd0 ? ', ' + gd0.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''),
+      qty: hourly ? gig.hours : 1, rate: hourly ? gig.pay / gig.hours : (gig.pay || '') } : { desc: '', qty: 1, rate: '' };
+    const itemRow = (x) => '<div class="row inv-item" style="align-items:flex-end"><div style="flex:3"><input type="text" class="iDesc" placeholder="Description" value="' + esc(x.desc) + '"></div>' +
+      '<div style="flex:1"><input type="text" inputmode="decimal" class="iQty" placeholder="Qty" value="' + esc(x.qty) + '"></div>' +
+      '<div style="flex:1.3"><input type="text" inputmode="decimal" class="iRate" placeholder="Rate" value="' + esc(x.rate) + '"></div></div>';
+    openSheet('<h3>New invoice</h3><p class="sub">Numbered automatically in the SG-' + new Date().getFullYear() + '-### sequence.</p>' +
+      '<datalist id="clientList2">' + (gd.clients || []).map((c) => '<option value="' + esc(c) + '">').join('') + '</datalist>' +
+      '<div class="row"><div style="flex:1"><label class="f">Division</label><select id="ivDiv">' + (gd.divisions || []).map((d) => opt(d, (gig && gig.division) || 'SG Productions')).join('') + '</select></div>' +
+      '<div style="flex:1"><label class="f">Invoice date</label><input type="date" id="ivDate" value="' + ymd(new Date()) + '"></div></div>' +
+      '<label class="f">Client</label><input type="text" id="ivClient" list="clientList2" value="' + esc((gig && gig.client) || '') + '">' +
+      '<div class="row"><div style="flex:1"><label class="f">Contact</label><input type="text" id="ivContact"></div><div style="flex:1"><label class="f">Email / phone</label><input type="text" id="ivEmail"></div></div>' +
+      '<div class="row"><div style="flex:1"><label class="f">Event / venue</label><input type="text" id="ivVenue" value="' + esc((gig && gig.location) || '') + '"></div>' +
+      '<div style="flex:1"><label class="f">Event date</label><input type="date" id="ivEvent" value="' + esc(gig && gig.date ? ymd(toDate(gig.date)) : '') + '"></div></div>' +
+      '<label class="f">Line items</label><div id="ivItems">' + itemRow(item) + '</div>' +
+      '<button class="btn ghost small" id="ivAdd" style="margin-bottom:10px">+ Add line</button>' +
+      '<div class="row"><div style="flex:1"><label class="f">Terms</label><select id="ivTerms">' + terms.map((t) => opt(t, 'Due at settlement')).join('') + '</select></div>' +
+      '<div style="flex:1"><label class="f">Deposit</label><input type="text" inputmode="decimal" id="ivDep" placeholder="0"></div></div>' +
+      '<label class="f">Notes</label><textarea id="ivNotes"></textarea>' +
+      '<div class="note" id="ivTotal"></div><div class="err" id="ivErr"></div>' +
+      '<div class="row"><button class="btn ghost" id="ivCancel">Cancel</button><button class="btn" id="ivSave">Save invoice</button></div>');
+    const total = () => [...document.querySelectorAll('.inv-item')].reduce((s, r) => s + (Number(r.querySelector('.iQty').value) || 0) * (Number(String(r.querySelector('.iRate').value).replace(/[$,]/g, '')) || 0), 0);
+    const showTotal = () => { $('ivTotal').textContent = 'Total ' + money(total()); };
+    $('ivItems').addEventListener('input', showTotal); showTotal();
+    $('ivAdd').onclick = () => { $('ivItems').insertAdjacentHTML('beforeend', itemRow({ desc: '', qty: 1, rate: '' })); };
+    $('ivCancel').onclick = closeSheet;
+    $('ivSave').onclick = async () => {
+      const items = [...document.querySelectorAll('.inv-item')].map((r) => ({ desc: r.querySelector('.iDesc').value.trim(), qty: Number(r.querySelector('.iQty').value) || 1,
+        rate: Number(String(r.querySelector('.iRate').value).replace(/[$,]/g, '')) || 0 })).filter((x) => x.desc || x.rate);
+      const inv = { division: $('ivDiv').value, date: $('ivDate').value, client: $('ivClient').value.trim(), contact: $('ivContact').value.trim(),
+        emailPhone: $('ivEmail').value.trim(), venue: $('ivVenue').value.trim(), eventDate: $('ivEvent').value, items, terms: $('ivTerms').value,
+        deposit: Number(String($('ivDep').value).replace(/[$,]/g, '')) || 0, notes: $('ivNotes').value.trim() };
+      if (!inv.division || !inv.date || !inv.client) { $('ivErr').textContent = 'Division, date and client are required.'; return; }
+      if (!items.length) { $('ivErr').textContent = 'Add at least one line item.'; return; }
+      const b = $('ivSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Saving…';
+      try {
+        const res = await call('saveInvoice', [inv]);
+        const number = res && typeof res === 'object' ? (res.number || res.id) : res;
+        if (gig && number) { try { await call('setGigInvoice', [gig.id, number]); } catch (e) { /* link can be set on the dashboard */ } }
+        closeSheet(); toast('Invoice ' + (number || '') + ' saved'); setMoneyView('inv'); loadInvoices(); if (gig) loadGigs();
+      } catch (e) { if (handleAuthError(e)) return; $('ivErr').textContent = e.message; b.disabled = false; b.textContent = 'Save invoice'; }
+    };
+  }
 
   // ================= MAIL =================
   // tdMail -> { sg:[], td:[{id, box, from, to, cc, bcc, subject, note (Claude's note, never sent), body, status, lead,
