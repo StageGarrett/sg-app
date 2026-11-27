@@ -333,14 +333,22 @@
     let h = '';
     const members = (d.boot && d.boot.members) || [];
     if (members.length) h += '<div class="card"><h2>Twisted Dragon</h2><div class="sub">' + members.map((m) => esc(m.name)).join(' · ') + '</div></div>';
-    const shows = Array.isArray(d.shows) ? d.shows : (d.shows && (d.shows.shows || d.shows.rows)) || [];
+    // tdShows -> { shows:[{date, dateText, venue, city, status, stageTime, upcoming, ...}], money:{year, fund:{income,expenses,net}, shows:{count,gross,net}} }
+    const shows = Array.isArray(d.shows) ? d.shows : (d.shows && d.shows.shows) || [];
     const today = startOfToday();
-    const pick = (o, keys) => { for (const k of keys) if (o && o[k]) return o[k]; return ''; };
-    const up = shows.map((s) => ({ s, dt: toDate(pick(s, ['date', 'Date', 'showDate'])) }))
-      .filter((x) => x.dt && x.dt >= today).sort((a, b) => a.dt - b.dt).slice(0, 8);
+    const up = shows.map((s) => ({ s, dt: toDate(s.date) || toDate(s.dateText) }))
+      .filter((x) => x.s.upcoming === true || (x.s.upcoming === undefined && x.dt && x.dt >= today))
+      .sort((a, b) => (a.dt || 0) - (b.dt || 0)).slice(0, 8);
     h += '<div class="card"><h2>Upcoming shows</h2>' + (up.length ? '<ul class="list">' + up.map((x) =>
-      li(pick(x.s, ['venue', 'Venue', 'title', 'name']) || 'Show', dayLabel(x.dt) + (pick(x.s, ['city', 'City']) ? ' · ' + pick(x.s, ['city', 'City']) : ''),
-        pick(x.s, ['status', 'Status']), '')).join('') + '</ul>' : '<div class="empty">No upcoming shows yet.</div>') + '</div>';
+      li(x.s.venue || 'Show', (x.dt ? dayLabel(x.dt) : (x.s.dateText || '')) + (x.s.stageTime ? ' · ' + x.s.stageTime : '') + (x.s.city ? ' · ' + x.s.city : ''),
+        x.s.status || '', '')).join('') + '</ul>' : '<div class="empty">No upcoming shows yet.</div>') + '</div>';
+    const bm = d.shows && d.shows.money;
+    if (bm && bm.fund) {
+      h += '<div class="card"><h2>Band fund ' + esc(bm.year || '') + '</h2><div class="stats">' +
+        stat(money(bm.fund.income), 'Income', 'pos') + stat(money(bm.fund.expenses), 'Expenses', '') +
+        stat(money(bm.fund.net), 'Net', (bm.fund.net || 0) >= 0 ? 'pos' : 'neg') + '</div>' +
+        (bm.shows && bm.shows.count ? '<div class="sub" style="margin-top:8px">' + esc(bm.shows.count) + ' shows · ' + esc(money(bm.shows.gross)) + ' gross</div>' : '') + '</div>';
+    }
     return h;
   }
 
