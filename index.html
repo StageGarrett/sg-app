@@ -217,6 +217,7 @@
       <button data-v="report">Report</button>
       <button data-v="info" id="bandInfoBtn">Info</button>
     </div>
+    <button class="btn ghost small" id="bandAdminBtn" hidden style="margin:2px 0 6px">⚙ Band admin</button>
     <div id="bandErr" class="err"></div>
     <div id="bandList"></div>
   </section>
@@ -351,6 +352,7 @@
     $('cal').hidden = !(signed && tab === 'cal');
     $('shows').hidden = !(signed && tab === 'shows');
     $('band').hidden = !(signed && tab === 'band');
+    $('bandAdminBtn').hidden = !isAdmin();
     $('addShow').hidden = !(signed && tab === 'shows' && showsView === 'shows' && canShow('shows_edit'));
     $('addTask').hidden = !(signed && tab === 'tasks' && canAdd());
     $('addGig').hidden = !(signed && tab === 'gigs' && isAdmin());
@@ -376,7 +378,7 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; relData = null; ctData = null; scanData = null; infoData = null; Object.keys(RV).forEach((k) => { delete RV[k]; clearTimeout(RVT[k]); }); session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; relData = null; ctData = null; scanData = null; admData = null; remData = null; clItems = null; infoData = null; Object.keys(RV).forEach((k) => { delete RV[k]; clearTimeout(RVT[k]); }); session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
     $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
@@ -1569,6 +1571,7 @@
   $('showList').addEventListener('click', (e) => { const r = e.target.closest('[data-show]'); if (r) openShow(r.dataset.show); });
   $('showChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; showFilter = c.dataset.f; renderShows(); });
   $('addShow').onclick = openAddShow;
+  $('bandAdminBtn').onclick = () => openBandAdmin();
 
   // ================= BOOKING PIPELINE (inside Shows tab) =================
   // tdLeads -> { leads:[{row,date,headliner,others,venue,city,tier,capacity,fit,fitNotes,promoter,contact,email,status,touches,firstPitched,
@@ -2377,13 +2380,14 @@
     const T = d.totals || {};
     let h = '<div class="card"><h2>On hand</h2><div class="stats">' + stat(String(T.units || 0), 'Units', '') + stat(money(T.retail), 'Retail value', '') + stat(String(T.low || 0), 'Low stock', T.low ? 'warn' : '') + '</div>' +
       '<p class="note" style="margin:8px 0 0">' + (d.shopify && d.shopify.connected ? 'Counts come from Shopify.' + (d.shopify.error ? ' Last sync failed: ' + esc(d.shopify.error) : '') : 'Shopify isn’t connected yet, so these are the sheet’s counts.') + ' View only — change stock and prices in Shopify.</p></div>';
-    const prods = (d.products || []).slice().sort((a, b) => (b.low.length ? 1 : 0) - (a.low.length ? 1 : 0) || a.name.localeCompare(b.name));
-    h += card('Products', prods.length, prods.map((p) => '<div class="task"><div class="li-main"><div class="t">' + esc(p.name) + '</div><div class="m">' +
+    if (isAdmin() && d.shopify && d.shopify.connected) h += '<button class="btn ghost small" data-msync="1" style="margin:0 0 6px">Sync now from Shopify</button>';
+    const prods = (d.products || []).map((p, i) => Object.assign({ _i: i }, p)).sort((a, b) => (b.low.length ? 1 : 0) - (a.low.length ? 1 : 0) || a.name.localeCompare(b.name));
+    h += card('Products', prods.length, prods.map((p) => '<div class="task" data-mprod="' + p._i + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(p.name) + '</div><div class="m">' +
       (p.category ? '<span>' + esc(p.category) + '</span>' : '') + '<span>' + esc(money(p.price)) + '</span>' + (p.low.length ? '<span class="badge over">Low</span>' : '') + '</div>' +
       (p.variants.length > 1 || (p.variants[0] && p.variants[0].variant) ? '<div class="m">' + p.variants.map((v) => '<span' + (v.reorderAt != null && v.onHand <= v.reorderAt ? ' style="color:#ff8a8d"' : '') + '>' + esc((v.variant || 'One size') + ': ' + v.onHand) + '</span>').join('') + '</div>' : '') +
       '</div><div class="li-right" style="align-self:center;font-weight:700">' + esc(p.onHand) + '</div></div>').join('') || '<div class="empty">No merch in the sheet.</div>');
     const shows = (d.shows || []).slice(0, 12);
-    if (shows.length) h += card('Merch at shows', money(T.showNet) + ' net', '<ul class="list">' + shows.map((s) => li(s.venue || s.name, dayLabel(toDate(s.date)) + (s.attendance ? ' · ' + money(s.perHead).replace(/\.00$/, '') + '/head' : ''), money(s.net), '')).join('') + '</ul>');
+    if (shows.length) h += card('Merch at shows', money(T.showNet) + ' net', shows.map((s) => '<div class="task" data-mshow="' + esc(s.date) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(s.venue || s.name) + '</div><div class="m">' + esc(dayLabel(toDate(s.date)) + (s.attendance ? ' · ' + money2(s.perHead) + '/head' : '')) + '</div></div><div class="li-right">' + esc(money(s.net)) + '</div></div>').join(''));
     $('bandList').innerHTML = h;
   }
 
@@ -2901,14 +2905,14 @@
   }
   async function loadScan() { try { scanData = await call('tdScanStatus'); } catch (e) { if (handleAuthError(e)) return; scanData = { error: e.message }; } paintScan(); }
   function paintScan() {
-    const el = $('scanBox'), R = scanData; if (!el || !R) return;
+    const el = $('sheet').querySelector('#scanBox') || $('ctView').querySelector('#scanBox'), R = scanData; if (!el || !R) return;
     if (R.error) { el.innerHTML = '<h2>Deadline scan</h2><div class="err">' + esc(R.error) + '</div>'; return; }
     el.innerHTML = '<h2><span>Deadline scan</span><label style="display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" id="scanOn" style="width:auto;margin:0"' + (R.on ? ' checked' : '') + '> ' + (R.on ? 'On' : 'Off') + '</label></h2>' +
       '<p class="note">Every morning at 7 AM it reads TD - Contacts for dates in the next 60 days: the Next Date column, plus deadlines written in Notes right after deadline wording (“submissions close Dec 1”, “apply by Feb 28”). Each one becomes a High task for you, once, under ⏰ Deadlines.</p>' +
       (R.last ? '<p class="note">Last scan ' + esc(R.last.when) + ': ' + R.last.found + ' date' + (R.last.found === 1 ? '' : 's') + ' found, ' + R.last.made + ' new task' + (R.last.made === 1 ? '' : 's') + (R.last.archived ? ', ' + R.last.archived + ' old junk task' + (R.last.archived === 1 ? '' : 's') + ' moved to the Scan Archive tab' : '') + '.</p>' +
         (R.last.list && R.last.list.length ? '<p class="note">' + R.last.list.map(esc).join('<br>') + '</p>' : '') : '<p class="note">Hasn’t run yet.</p>') +
       '<button class="btn ghost small" data-cx="scanNow">Scan now</button>';
-    $('scanOn').onchange = async (e) => { try { scanData = await call('tdSetScan', [e.target.checked]); toast(e.target.checked ? 'Deadline scan on: runs daily at 7 AM' : 'Deadline scan off'); paintScan(); } catch (er) { if (handleAuthError(er)) return; e.target.checked = !e.target.checked; toast(er.message); } };
+    el.querySelector('#scanOn').onchange = async (e) => { try { scanData = await call('tdSetScan', [e.target.checked]); toast(e.target.checked ? 'Deadline scan on: runs daily at 7 AM' : 'Deadline scan off'); paintScan(); } catch (er) { if (handleAuthError(er)) return; e.target.checked = !e.target.checked; toast(er.message); } };
   }
   const findCt = (row) => ctData.contacts.find((c) => c.row === Number(row));
   function contactDetail(row) {
@@ -3093,6 +3097,119 @@
       try { await call('tdSaveMyInfo', [p]); toast('Details saved'); closeSheet(); Object.keys(RV).forEach(hideSecret); infoData = null; renderInfo(); }
       catch (er) { if (handleAuthError(er)) return; $('ixErr').textContent = er.message; b.disabled = false; }
     }
+  });
+
+  // ================= BAND ADMIN (Band tab → ⚙ Band admin, Garrett only) + merch extras — phase 8e =================
+  // tdAdmin -> {members:[{name,email,hasLink,on,link}], perms:[{key,label,on}], shopify{connected,domain,lastSync}, activity:[{who,action,details,when}], sheetUrl}
+  // tdSetPermission(key,on)  tdNewLink(name)  tdSetLinkOn(name,on)  tdReminders -> {on,members[{name,email}],who{},log[{when,to}]}  tdSetReminders(on|null, who|null)  tdReminderPreview(name,monday) -> {to}
+  // tdChecklistItems -> [{id,list,order,item,when,offset,on}]  tdSaveChecklistItem({id,on}|{item,list,offset,when})  tdShopifySync -> {changed,added}  tdShopifySetup(domain,clientId,secret)  tdShowSales(date) -> [{item,qty}]
+  let admData = null, remData = null, clItems = null;
+  async function openBandAdmin() {
+    openSheet('<div id="adSheet"><div class="empty">Loading…</div></div>');
+    try { admData = await call('tdAdmin'); } catch (e) { if (handleAuthError(e)) return; openSheet('<div id="adSheet"><div class="err">' + esc(e.message) + '</div><button class="btn ghost" data-ad="close">Close</button></div>'); return; }
+    const A = admData, sw = (attrs, on) => '<input type="checkbox" ' + attrs + (on ? ' checked' : '') + ' style="width:22px;height:22px;margin:0;accent-color:var(--green)">';
+    openSheet('<div id="adSheet"><h3>Members &amp; permissions</h3>' +
+      '<div class="group-h">Member links</div><p class="note">Each link works only for that person and opens just the Twisted Dragon side. New link = the old one stops working.</p>' +
+      A.members.map((m) => '<div class="card"><div class="row"><b style="flex:1">' + esc(m.name) + '</b>' + (m.hasLink ? '<span class="note">' + (m.on ? 'On' : 'Off') + '</span>' + sw('data-linkon="' + esc(m.name) + '"', m.on) : '<span class="note">No link yet</span>') + '</div>' +
+        '<div class="note">' + esc(m.email) + '</div>' + (m.link ? '<div style="font-family:ui-monospace,monospace;font-size:12px;word-break:break-all;background:#0d0d0f;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-top:6px" id="lnk_' + esc(m.name) + '">' + esc(m.link) + '</div>' : '') +
+        '<div class="row" style="margin-top:8px">' + (m.link ? '<button class="btn ghost small" data-ad="copyLink" data-name="' + esc(m.name) + '">Copy link</button>' : '') + '<button class="btn ghost small" data-ad="newLink" data-name="' + esc(m.name) + '" data-had="' + (m.hasLink ? 1 : 0) + '">' + (m.hasLink ? 'Replace link' : 'Create link') + '</button></div></div>').join('') +
+      '<div class="group-h">What members can do</div><p class="note">You always have full access. Changes take effect right away.</p><div class="card">' +
+      A.perms.map((p) => '<div class="task" style="align-items:center"><div class="li-main" style="font-size:14px">' + esc(p.label) + '</div>' + sw('data-perm="' + esc(p.key) + '"', p.on) + '</div>').join('') + '</div>' +
+      '<div class="group-h">Show checklists</div><div class="card"><p class="note" style="margin-top:0">Choose which pre-show and post-show items every show gets. Turning one off hides it everywhere; nothing already ticked is lost.</p><button class="btn ghost small" data-ad="clEditor">Edit checklist items</button></div>' +
+      '<div class="group-h">Deadline scan</div><div class="card" id="scanBox"><div class="empty">Loading…</div></div>' +
+      '<div class="group-h">Reminder emails</div><div class="card" id="remBox"><div class="empty">Loading…</div></div>' +
+      '<div class="group-h">Shopify</div><div class="card">' + (A.shopify.connected
+        ? '<div class="row"><span style="flex:1">Connected to <b>' + esc(A.shopify.domain) + '</b>' + (A.shopify.lastSync ? '<div class="note">Last sync ' + esc(A.shopify.lastSync) + '</div>' : '') + '</span><button class="btn ghost small" data-ad="shDisconnect">Disconnect</button></div>'
+        : '<p class="note" style="margin-top:0">Optional. Lets the Merch screen pull live stock and prices from Shopify. Paste the Client ID and Client secret from your app in the Shopify Dev Dashboard (it needs read_products and read_inventory, and must be installed on the store). They’re kept in the script’s private settings, never in a sheet or on this phone.</p>' +
+          '<label class="f">Store address</label><input type="text" id="shDom" value="' + esc(A.shopify.domain || '') + '"><label class="f">Client ID</label><input type="text" id="shId" autocomplete="off">' +
+          '<label class="f">Client secret</label><input type="password" id="shTok" autocomplete="new-password" placeholder="or an older shpat_ token"><button class="btn small" data-ad="shConnect">Connect</button>') + '</div>' +
+      '<div class="group-h">Recent activity</div><div class="card">' + ((A.activity || []).map((a) => '<div class="task"><div class="li-main"><div class="t" style="font-size:14px"><b>' + esc(a.who) + '</b> · ' + esc(a.action) + '</div><div class="m">' + esc(a.details) + ' · ' + esc(a.when) + '</div></div></div>').join('') || '<div class="empty">Nothing yet.</div>') + '</div>' +
+      (A.sheetUrl ? '<a class="btn ghost small" style="text-decoration:none" href="' + esc(A.sheetUrl) + '" target="_blank" rel="noopener">Open the TD - Band App sheet</a>' : '') +
+      '<button class="btn ghost" data-ad="close" style="margin-top:10px">Close</button></div>');
+    loadReminders(); loadScan();
+  }
+  async function loadReminders() { try { remData = await call('tdReminders'); } catch (e) { if (handleAuthError(e)) return; return; } paintReminders(); }
+  function paintReminders() {
+    const el = $('remBox'), R = remData; if (!el || !R) return;
+    el.innerHTML = '<div class="row"><div style="flex:1"><b>' + (R.on ? 'On' : 'Off') + '</b><div class="note">Mon, Thu and Sat at 9 AM Central. Monday adds a blackout check for everyone, and your copy adds what members can and can’t change.</div></div>' +
+      '<input type="checkbox" data-remon="1"' + (R.on ? ' checked' : '') + ' style="width:22px;height:22px;margin:0;accent-color:var(--green)"></div><div class="note" style="margin:10px 0 4px">Who gets them</div>' +
+      R.members.map((m) => '<div class="task" style="align-items:center"><div class="li-main" style="font-size:14px">' + esc(m.name) + '<div class="note">' + esc(m.email) + '</div></div><input type="checkbox" data-remwho="' + esc(m.name) + '"' + (R.who[m.name] ? ' checked' : '') + ' style="width:22px;height:22px;margin:0;accent-color:var(--green)"></div>').join('') +
+      '<div class="note" style="margin:10px 0 4px">Send yourself a preview (goes only to you)</div><div class="chips" style="flex-wrap:wrap">' +
+      R.members.map((m) => '<button class="chip" data-remprev="' + esc(m.name) + '" data-mon="0">' + esc(m.name) + '’s Thursday</button>').join('') + R.members.map((m) => '<button class="chip" data-remprev="' + esc(m.name) + '" data-mon="1">' + esc(m.name) + '’s Monday</button>').join('') + '</div>' +
+      ((R.log || []).length ? '<div class="note" style="margin:10px 0 4px">Recently sent</div>' + R.log.map((x) => '<div class="note">' + esc(x.when) + ' · ' + esc(x.to) + '</div>').join('') : '');
+  }
+  async function clEditor() {
+    openSheet('<div id="adSheet"><div class="empty">Loading…</div></div>');
+    try { clItems = await call('tdChecklistItems'); } catch (e) { if (handleAuthError(e)) return; toast(e.message); return; }
+    paintClEditor();
+  }
+  function paintClEditor() {
+    const L = clItems, grp = (l) => L.filter((x) => x.list === l);
+    const rows = (xs) => xs.map((x) => '<div class="task" style="align-items:center"><div class="li-main"><div style="font-size:14px;' + (x.on ? '' : 'color:var(--muted)') + '">' + esc(x.item) + '</div><div class="note">' + esc(x.when) + ' · ' + (x.offset >= 0 ? x.offset + ' days after' : -x.offset + ' days before') + ' the show</div></div>' +
+      '<input type="checkbox" data-clon="' + esc(x.id) + '"' + (x.on ? ' checked' : '') + ' style="width:22px;height:22px;margin:0;accent-color:var(--green)"></div>').join('');
+    openSheet('<div id="adSheet"><h3>Show checklist items</h3><p class="note">' + L.filter((x) => x.on).length + ' of ' + L.length + ' switched on. Due dates count from the show date.</p>' +
+      card('Pre-show setup', grp('Pre').length, rows(grp('Pre'))) + card('Post-show release', grp('Post').length, rows(grp('Post'))) +
+      '<div class="card"><h2>Add an item</h2><label class="f">Item</label><input type="text" id="ciItem"><div class="row"><div style="flex:1"><label class="f">List</label><select id="ciList"><option>Pre</option><option>Post</option></select></div>' +
+      '<div style="flex:1"><label class="f">Due (days from show; − = before)</label><input type="text" inputmode="numeric" id="ciOff" value="-7"></div></div><label class="f">When (label)</label><input type="text" id="ciWhen" placeholder="1–2 wks out"><button class="btn small" data-ad="clAdd">Add</button></div>' +
+      '<div class="err" id="adErr"></div><button class="btn ghost" data-ad="back">Back</button></div>');
+  }
+  $('sheet').addEventListener('change', async (e) => {
+    if (!$('adSheet')) return;
+    const t = e.target;
+    try {
+      if (t.dataset.linkon) { await call('tdSetLinkOn', [t.dataset.linkon, t.checked]); toast(t.dataset.linkon + '’s link ' + (t.checked ? 'turned on' : 'turned off')); return; }
+      if (t.dataset.perm) { const perms = await call('tdSetPermission', [t.dataset.perm, t.checked]); bandCan = null; toast(t.checked ? 'Turned on for members' : 'Turned off for members'); return; }
+      if (t.dataset.remon) { remData = await call('tdSetReminders', [t.checked, null]); toast(t.checked ? 'Reminders on: next one goes out at 9 AM on the next Mon, Thu or Sat' : 'Reminders off'); paintReminders(); return; }
+      if (t.dataset.remwho) { const w = {}; w[t.dataset.remwho] = t.checked; remData = await call('tdSetReminders', [null, w]); toast(t.dataset.remwho + (t.checked ? ' will get reminders' : ' won’t get reminders')); paintReminders(); return; }
+      if (t.dataset.clon) { const x = clItems.find((y) => y.id === t.dataset.clon); x.on = t.checked; await call('tdSaveChecklistItem', [{ id: x.id, on: t.checked }]); Object.keys(extras).forEach((k) => delete extras[k]); oiData = null; toast(t.checked ? 'Turned on' : 'Turned off'); return; }
+    } catch (er) { if (handleAuthError(er)) return; t.checked = !t.checked; toast(er.message); }
+  });
+  $('sheet').addEventListener('click', async (e) => {
+    if (!$('adSheet')) return;
+    const pv = e.target.closest('[data-remprev]');
+    if (pv) { toast('Building the preview…'); try { const r = await call('tdReminderPreview', [pv.dataset.remprev, pv.dataset.mon === '1']); toast('Preview sent to ' + ((r && r.to) || 'you')); } catch (er) { if (handleAuthError(er)) return; toast(er.message); } return; }
+    const b = e.target.closest('[data-ad],[data-cx]'); if (!b || b.dataset.cx) { if (b && b.dataset.cx === 'scanNow') { b.disabled = true; try { const r = await call('tdScanNow'); toast(r.made + ' new task' + (r.made === 1 ? '' : 's') + ' from ' + r.found + ' deadline' + (r.found === 1 ? '' : 's')); oiData = null; loadScan(); } catch (er) { if (handleAuthError(er)) return; b.disabled = false; toast(er.message); } } return; }
+    const act = b.dataset.ad, name = b.dataset.name;
+    try {
+      if (act === 'close') { closeSheet(); return; }
+      if (act === 'back') { openBandAdmin(); return; }
+      if (act === 'clEditor') { clEditor(); return; }
+      if (act === 'copyLink') { const t = ($('lnk_' + name) || {}).textContent || ''; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => toast('Copied ' + name + '’s link'), () => toast('Couldn’t copy. Press and hold the link to copy it.')); else toast('Couldn’t copy. Press and hold the link to copy it.'); return; }
+      if (act === 'newLink') { if (b.dataset.had === '1' && b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again: old link stops'; return; } b.disabled = true; await call('tdNewLink', [name]); toast('New link ready for ' + name); openBandAdmin(); return; }
+      if (act === 'shConnect') {
+        const tok = $('shTok').value.trim(), id = $('shId').value.trim();
+        if (!tok) { toast('Paste the Client secret'); return; } if (!id && !/^shpat_/.test(tok)) { toast('Paste the Client ID too'); return; }
+        b.disabled = true; toast('Checking with Shopify…'); await call('tdShopifySetup', [$('shDom').value, id, tok]); $('shTok').value = ''; toast('Shopify connected'); merchData = null; openBandAdmin(); return;
+      }
+      if (act === 'shDisconnect') { if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again'; return; } await call('tdShopifySetup', ['', '', '']); toast('Shopify disconnected'); merchData = null; openBandAdmin(); return; }
+      if (act === 'clAdd') { const item = $('ciItem').value.trim(); if (!item) { $('adErr').textContent = 'Name the item.'; return; } b.disabled = true; await call('tdSaveChecklistItem', [{ item, list: $('ciList').value, offset: $('ciOff').value, when: $('ciWhen').value }]); toast('Added'); Object.keys(extras).forEach((k) => delete extras[k]); clEditor(); return; }
+    } catch (er) { if (handleAuthError(er)) return; b.disabled = false; toast(er.message); }
+  });
+  // merch extras: product detail, items sold per show, Shopify sync (Garrett)
+  function merchDetail(i) {
+    const p = merchData.products[i]; if (!p) return;
+    const cost = p.cost != null ? p.cost : null;
+    openSheet('<div id="mdSheet"><h3>' + esc(p.name) + '</h3><p class="note">' + esc([p.category, money2(p.price), cost != null ? money2(cost) + ' cost · ' + money2(p.price - cost) + ' profit each' : '', p.vendor].filter(Boolean).join(' · ')) + '</p>' +
+      (p.notes ? '<div class="card" style="font-size:14px">' + esc(p.notes) + '</div>' : '') +
+      '<div class="card">' + p.variants.map((v) => { const low = v.reorderAt != null && v.onHand <= v.reorderAt;
+        return '<div class="task"><div class="li-main"><div class="t">' + esc(v.variant || 'One size') + (low ? ' <span class="badge over">' + (v.onHand ? 'Low' : 'Out') + '</span>' : '') + '</div><div class="m">' + (v.reorderAt != null ? 'Reorder at ' + v.reorderAt : 'No reorder point') +
+          (v.updated ? ' · updated ' + esc(String(v.updated).slice(0, 10)) + (v.updatedBy ? ' by ' + esc(v.updatedBy) : '') : '') + '</div></div><div class="li-right" style="font-weight:700">' + v.onHand + '</div></div>'; }).join('') + '</div>' +
+      '<p class="note">Counts and price come from Shopify. Cost, reorder point, vendor and notes come from the Merch Inventory sheet.</p><button class="btn ghost" onclick="this.closest(\'.sheet-bg\').hidden=true">Close</button></div>');
+  }
+  async function showMerchSales(date) {
+    const s = merchData.shows.find((x) => x.date === date); if (!s) return;
+    openSheet('<div id="mdSheet"><h3>' + esc(s.name || s.venue) + '</h3><p class="note">' + esc(toDate(date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })) + ' · ' + esc(s.venue) + '</p><div class="kv">' +
+      (s.gross ? '<div class="k">Gross</div><div class="v">' + esc(money2(s.gross)) + '</div>' : '') + (s.discounts ? '<div class="k">Discounts</div><div class="v">' + esc(money2(s.discounts)) + '</div>' : '') + '<div class="k">Net</div><div class="v"><b>' + esc(money2(s.net)) + '</b></div>' +
+      (s.attendance ? '<div class="k">Per person</div><div class="v">' + esc(money2(s.perHead)) + ' (' + s.attendance + ' people)</div>' : '') + '</div><div class="card" id="smsList"><h2>Items sold</h2><div class="note">Loading from the reconciliation…</div></div>' +
+      '<button class="btn ghost" onclick="this.closest(\'.sheet-bg\').hidden=true">Close</button></div>');
+    let items = []; try { items = await call('tdShowSales', [date]); } catch (e) { if (handleAuthError(e)) return; }
+    const el = $('smsList'); if (el) el.innerHTML = '<h2>Items sold</h2>' + (items.length ? items.map((x) => '<div class="task"><div class="li-main">' + esc(x.item) + '</div><div class="li-right"><b>' + esc(x.qty) + '</b></div></div>').join('') : '<div class="note">No item list in this reconciliation.</div>');
+  }
+  $('bandList').addEventListener('click', async (e) => {
+    if (bandView !== 'merch') return;
+    const p = e.target.closest('[data-mprod]'); if (p) { merchDetail(Number(p.dataset.mprod)); return; }
+    const s = e.target.closest('[data-mshow]'); if (s) { showMerchSales(s.dataset.mshow); return; }
+    const b = e.target.closest('[data-msync]'); if (b) { b.disabled = true; try { const r = await call('tdShopifySync'); toast('Shopify: ' + r.changed + ' updated, ' + r.added + ' new'); merchData = await call('tdMerch'); renderMerch(); } catch (er) { if (handleAuthError(er)) return; b.disabled = false; toast(er.message); } }
   });
 
   // ================= TASKS =================
