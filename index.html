@@ -144,6 +144,26 @@
   .tw-money{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
   .tw-money div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}
   .tw-money small{display:block;color:var(--muted);font-size:10px}.tw-money b{font-size:15px}
+  /* stage garrett av (9) */
+  input[type=number],input[type=tel],input[type=datetime-local]{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:#0d0d0f;color:var(--text);margin:6px 0 10px}
+  .av-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}
+  .av-tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;cursor:pointer}
+  .av-tile .n{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;word-break:break-word}.av-tile .l{font-size:11px;color:var(--muted)}
+  .card .av-grid .av-tile{background:#0d0d0f}
+  .av-bar{height:9px;background:#2a2a30;border-radius:9px;overflow:hidden;margin:6px 0}.av-bar i{display:block;height:100%;background:var(--red)}
+  .av-banner{background:#2a1314;border:1px solid var(--red);border-radius:12px;padding:10px 12px;margin:10px 0;display:flex;align-items:center;gap:10px;font-size:14px}
+  .av-banner .btn{width:auto}
+  .av-chip{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px;background:#2a2a30;color:var(--muted);white-space:nowrap;vertical-align:middle}
+  .av-chip.red{background:#4a1c19;color:#ff8f86}.av-chip.ok{background:#163a26;color:#6fdc9c}.av-chip.amb{background:#45351a;color:#f3c472}.av-chip.blue{background:#1b2c4b;color:#8db4ff}
+  .av-line{background:#0d0d0f;border:1px solid var(--line);border-radius:12px;padding:8px;margin:8px 0}
+  .av-line select{flex:1}
+  .av-switch{position:relative;width:42px;height:24px;flex:none;display:inline-block}.av-switch input{opacity:0;width:0;height:0}
+  .av-switch span{position:absolute;inset:0;background:#3a3f47;border-radius:24px;transition:.2s}
+  .av-switch span:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+  .av-switch input:checked+span{background:var(--red)}.av-switch input:checked+span:before{transform:translateX(18px)}
+  .av-off{opacity:.45}
+  .card h2 .btn.small{text-transform:none;letter-spacing:0;padding:4px 10px;font-size:13px}
+  .li-right .btn.small{padding:6px 10px}
 </style>
 </head>
 <body>
@@ -175,6 +195,15 @@
     <div id="content"></div>
     <div class="stale" id="stale"></div>
     <div style="margin-top:16px"><button class="btn ghost" id="openFull">Open full dashboard</button></div>
+  </section>
+
+  <!-- STAGE GARRETT AV (Garrett only) -->
+  <section id="av" hidden>
+    <div class="row" style="margin:4px 0 2px"><button class="btn ghost small" data-av="home">‹ Home</button><div class="hi" style="margin:0">Stage Garrett AV</div></div>
+    <div class="seg" id="avSeg">
+      <button data-v="home" class="on">Snapshot</button><button data-v="jobs">Jobs</button><button data-v="clients">Clients</button><button data-v="subs">Subs</button><button data-v="admin">Admin</button>
+    </div>
+    <div id="avView"></div>
   </section>
 
   <!-- GIGS -->
@@ -382,6 +411,7 @@
     $('cal').hidden = !(signed && tab === 'cal');
     $('shows').hidden = !(signed && tab === 'shows');
     $('band').hidden = !(signed && tab === 'band');
+    $('av').hidden = !(signed && tab === 'av');
     $('bandAdminBtn').hidden = !isAdmin();
     $('addShow').hidden = !(signed && tab === 'shows' && showsView === 'shows' && canShow('shows_edit'));
     $('addTask').hidden = !(signed && tab === 'tasks' && canAdd());
@@ -389,7 +419,7 @@
     $('gigsTabBtn').hidden = !(signed && isAdmin());
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
-  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours() : loadShows()); if (t === 'band') loadBand(); }
+  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours() : loadShows()); if (t === 'band') loadBand(); if (t === 'av') loadAV(); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -502,6 +532,7 @@
     h += card('Coming up', Math.min(4, next.length), next.slice(0, 4).map((g) => '<div class="task" data-homegig="' + esc(g.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(g.title) + '</div><div class="m"><span>' + esc(dL(g.date) + (g.start ? ' · ' + t12(g.start) : '')) + '</span>' + (g.client ? '<span>' + esc(g.client) + '</span>' : '') + (g.location ? '<span>' + esc(g.location.split(',')[0]) + '</span>' : '') + '</div></div><div class="li-right">' + (g.pay ? esc(money(g.pay)) : '') + '</div></div>').join('') || '<div class="empty">No upcoming gigs.</div>');
     h += '<div class="card" data-attn="health" style="cursor:pointer"><h2>Automations</h2>' + healthList(false) + '</div>';
     h += '<div class="row" style="flex-wrap:wrap"><button class="btn ghost small" data-hx="system">System check &amp; change log</button><button class="btn ghost small" data-hx="sendSummary">Email me this week’s summary</button><button class="btn ghost small" data-hx="settings">Settings</button></div>';
+    h += '<div class="card" data-go="av" style="cursor:pointer"><h2>Stage Garrett AV <span>›</span></h2><div class="sub">Jobs, time clock, quotes, payments, clients, subs</div></div>';
     h += '<div id="w9Card"></div>';
     return h;
   }
@@ -3863,6 +3894,519 @@
     if (t.dataset.twf) { const [i, f] = t.dataset.twf.split(':'); w.drafts[+i][f] = t.value; return; }
   });
 
+  // ================= STAGE GARRETT AV (Home → Stage Garrett AV, Garrett only) — phase 9 =================
+  // Server: SGAV.gs actions (SGAV_API) through the data API route {fn:'sgav', args:[action, [args]]} (Api.gs apiSgav_, deploy v54).
+  const AV = { boot: null, view: 'home', arg: null, jobFilter: 'Active', job: null, clients: [], QE: null, form: null };
+  const AV_JOB_TYPES = ['Install', 'Service Call', 'Contract Labor'];
+  const AV_RATE_TYPES = ['Hourly $40', 'Day $300', 'Half Day $150', 'After-hours $60', 'Emergency/Holiday $80', 'Bid (Labor + Materials)'];
+  const AV_CLIENT_TYPES = ['Residential', 'Commercial', 'House of Worship', 'Bar / Venue', 'School', 'AV Company', 'General Contractor', 'Vendor', 'Other'];
+  const AV_PAY_METHODS = ['Business Venmo', 'Check', 'Cash', 'Online Pay Link'];
+  const AV_SPEND_METHODS = ['Stage Garrett LLC card', 'Business Venmo', 'Cash', 'Check', 'Personal (reimburse)'];
+  const AV_MILESTONES = ['Deposit 50%', 'Install Complete 25%', 'Final Sign-off 25%', 'Service Call', 'Contract Labor', 'Change Order', 'Cancellation Fee'];
+  const avApi = (fn, ...args) => call('sgav', [fn, args]);
+  const avNum = (v) => { const n = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isNaN(n) ? 0 : n; };
+  const avMoney = (n) => '$' + (Math.round(avNum(n) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const avTrue = (v) => v === true || String(v).toUpperCase() === 'TRUE';
+  const avOpts = (arr, sel) => arr.map((o) => '<option' + (o === sel ? ' selected' : '') + '>' + esc(o) + '</option>').join('');
+  const avToday = () => ymd(new Date());
+  function avParseD(s) { if (!s) return null; const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/); return m ? new Date(+m[1], m[2] - 1, +m[3], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0) : null; }
+  function avDate(s, withTime) {
+    const d = avParseD(s); if (!d) return '';
+    let out = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    if (String(s).indexOf('T') > 0 && withTime !== false) out += ' ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    return out;
+  }
+  function avChip(s) {
+    const c = { 'Lead': 'blue', 'Site Survey': 'blue', 'Quoted': 'amb', 'Approved': 'amb', 'Deposit Paid': 'amb', 'Scheduled': 'red', 'Installed': 'red', 'Trained': 'red', 'Signed Off': 'ok', 'Final Paid': 'ok',
+      'Sent': 'amb', 'Invoiced': 'ok', 'Paid in Full': 'ok', 'Deposit In': 'amb', '75% In': 'amb', 'Unpaid': 'red' }[s] || '';
+    return '<span class="av-chip ' + c + '">' + esc(s || '—') + '</span>';
+  }
+  const avErr = (e) => { if (handleAuthError(e)) return; toast(navigator.onLine === false ? 'You’re offline.' : (e && e.message) || 'Something went wrong'); };
+  const avField = (label, inner) => '<label class="f">' + label + '</label>' + inner;
+  const avIn = (name, val, extra) => '<input type="text" name="' + name + '" value="' + esc(val == null ? '' : val) + '"' + (extra || '') + '>';
+  const avNumIn = (name, val, extra) => '<input type="text" inputmode="decimal" name="' + name + '" value="' + esc(val == null ? '' : val) + '"' + (extra || '') + '>';
+  const avTwo = (a, b) => '<div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0">' + a + '</div><div style="flex:1;min-width:0">' + b + '</div></div>';
+  const avChk = (name, on, label) => '<label class="row" style="gap:10px;margin:8px 0;font-size:14px"><input type="checkbox" name="' + name + '"' + (on ? ' checked' : '') + ' style="width:20px;height:20px">' + label + '</label>';
+
+  // ---------- sheet with a form ----------
+  function avModal(title, body, onSubmit, submitLabel) {
+    AV.form = onSubmit || null;
+    openSheet('<div id="avSheet"><h3>' + esc(title) + '</h3><form id="avForm" autocomplete="off">' + body + '<div class="err" id="avErr"></div>' +
+      '<div class="row" style="margin-top:12px"><button type="button" class="btn ghost" data-av="close">Close</button>' + (onSubmit ? '<button type="submit" class="btn">' + esc(submitLabel || 'Save') + '</button>' : '') + '</div></form></div>');
+    return $('avForm');
+  }
+  const fv = (f, n) => (f.elements[n] ? String(f.elements[n].value || '') : '').trim();
+  const fc = (f, n) => !!(f.elements[n] && f.elements[n].checked);
+  function avReadFile(file) {
+    return new Promise((res, rej) => {
+      if (!file) return res(null);
+      if (file.type === 'application/pdf') { const r = new FileReader(); r.onload = () => res({ base64: String(r.result).split(',')[1], mimeType: file.type }); r.onerror = rej; r.readAsDataURL(file); return; }
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const sc = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url); res({ base64: c.toDataURL('image/jpeg', 0.82).split(',')[1], mimeType: 'image/jpeg' });
+      };
+      img.onerror = rej; img.src = url;
+    });
+  }
+
+  // ---------- navigation ----------
+  async function loadAV(force) {
+    if (!isAdmin()) { $('avView').innerHTML = '<div class="empty">Stage Garrett AV is for Garrett only.</div>'; return; }
+    if (!AV.boot || force) {
+      if (!AV.boot) $('avView').innerHTML = '<div class="empty">Loading Stage Garrett AV…</div>';
+      try { AV.boot = await avApi('bootstrap'); } catch (e) { if (handleAuthError(e)) return; $('avView').innerHTML = '<div class="err">Couldn’t load Stage Garrett AV. ' + esc(e.message) + '</div>'; return; }
+    }
+    avRender();
+  }
+  function avGo(v, arg) { AV.view = v; AV.arg = arg; window.scrollTo(0, 0); avRender(); }
+  async function avRender() {
+    const v = AV.view === 'job' ? 'jobs' : AV.view;
+    $('avSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    try {
+      if (AV.view === 'home') return await avHome();
+      if (AV.view === 'jobs') return await avJobs();
+      if (AV.view === 'job') return await avJob(AV.arg);
+      if (AV.view === 'clients') return await avClients();
+      if (AV.view === 'subs') return await avSubs();
+      if (AV.view === 'admin') return await avAdmin();
+    } catch (e) { if (handleAuthError(e)) return; $('avView').innerHTML = '<div class="card">Couldn’t load this screen. ' + esc((e && e.message) || '') + '</div>'; }
+  }
+  const avRow = (id, a, b) => '<div class="task" data-av="job" data-id="' + esc(id) + '" style="cursor:pointer"><div class="li-main">' + a + '</div><div class="li-right note">' + b + '</div></div>';
+  const avList = (items, fmt, empty) => items && items.length ? items.map(fmt).join('') : '<div class="empty">' + empty + '</div>';
+  function avClockBanner(c) {
+    return '<div class="av-banner"><div style="flex:1"><b>Clocked in</b> · ' + esc(c['Entry Type']) + ' on <button class="linkbtn" data-av="job" data-id="' + esc(c['Job ID']) + '">' + esc(c['Job ID']) + '</button>' +
+      '<div class="note">since ' + avDate(c['Clock In']) + (c['Rate Type'] ? ' · ' + esc(c['Rate Type']) : '') + '</div></div><button class="btn small" data-av="clockOut" data-id="' + esc(c['Entry ID']) + '">Clock out</button></div>';
+  }
+
+  // ---------- snapshot ----------
+  async function avHome() {
+    if (!$('avView').firstChild || $('avView').querySelector('.empty')) $('avView').innerHTML = '<div class="empty">Loading…</div>';
+    const s = await avApi('snapshot'); AV.boot.snapshot = s;
+    const pct = s.goal ? Math.min(100, Math.round(s.monthIncome / s.goal * 100)) : 0;
+    const tile = (n, l, act) => '<div class="av-tile"' + (act ? ' data-av="' + act + '"' : '') + '><div class="n">' + n + '</div><div class="l">' + l + '</div></div>';
+    const wr = s.winRate || {};
+    $('avView').innerHTML = (s.openClock ? avClockBanner(s.openClock) : '') +
+      '<div class="card"><h2>This month <span>Goal ' + avMoney(s.goal) + '</span></h2><div class="big">' + avMoney(s.monthIncome) + '</div><div class="av-bar"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="note">' + pct + '% of goal · Expenses ' + avMoney(s.monthExpenses) + ' · Profit <b style="color:var(--text)">' + avMoney(s.monthProfit) + '</b></div></div>' +
+      '<div class="av-grid">' + tile((s.openLeads || []).length, 'Open leads', 'fLeads') + tile((s.quotesWaiting || []).length, 'Quotes waiting', 'toQw') + tile((s.inProgress || []).length, 'Jobs in progress', 'fActive') +
+        tile(avMoney(s.moneyOwed), 'Money owed', 'toOw') + tile(avMoney(s.unbilled), 'Unbilled work') + tile(wr.pct == null ? '—' : wr.pct + '%', 'Quote win rate' + (wr.decided ? ' (' + wr.approved + '/' + wr.decided + ')' : '')) + '</div>' +
+      '<div class="card"><h2>This week</h2>' + avList(s.week, (w) => avRow(w.jobId, '<div class="t">' + esc(w.client) + '</div><div class="m">' + esc(w.kind) + '</div>', avDate(w.when)), 'Nothing scheduled in the next 7 days.') + '</div>' +
+      '<div class="card"><h2>Follow-ups</h2>' + avList(s.followUps, (f) => avRow(f.jobId, '<div class="t">' + esc(f.client) + '</div><div class="m">' + esc(f.label) + ' · ' + esc(f.which) + '</div>', avDate(f.date, false)), 'No quote follow-ups due.') + '</div>' +
+      '<div class="card" id="avQw"><h2>Quotes waiting on a reply</h2>' + avList(s.quotesWaiting, (q) => avRow(q.jobId, '<div class="t">' + esc(q.client) + '</div><div class="m">' + esc(q.quoteId + q.rev) + '</div>', 'Sent ' + avDate(q.sent, false)), 'None.') + '</div>' +
+      ((s.quoteRequests || []).length ? '<div class="card"><h2>Quotes being built from surveys</h2>' + avList(s.quoteRequests, (q) => avRow(q.jobId, '<div class="t">' + esc(q.client) + '</div><div class="m">' + esc(q.jobId) + '</div>', 'Asked ' + avDate(q.requested)), '') + '</div>' : '') +
+      '<div class="card" id="avOw"><h2>Money owed</h2>' + avList(s.owed, (o) => avRow(o.jobId, '<div class="t">' + esc(o.client) + '</div><div class="m">' + esc(o.milestone) + '</div>', avMoney(o.amount)), 'Nothing outstanding.') + '</div>' +
+      '<div class="card"><h2>Warranties ending (60 days)</h2>' + avList(s.warranties, (w) => avRow(w.jobId, '<div class="t">' + esc(w.client) + '</div><div class="m">' + (w.plan ? 'Plan: ' + esc(w.plan) : 'Maintenance offer optional') + '</div>', avDate(w.end)), 'None coming up.') + '</div>' +
+      ((s.subAlerts || []).length ? '<div class="card"><h2>1099 alerts</h2>' + s.subAlerts.map((a) => '<div class="task"><div class="li-main"><div class="t">' + esc(a.name) + ' <span class="av-chip red">' + esc(a.flag) + '</span></div></div><div class="li-right">' + avMoney(a.ytd) + '</div></div>').join('') + '</div>' : '');
+  }
+
+  // ---------- jobs ----------
+  async function avJobs() {
+    const jobs = await avApi('listJobs'); AV.boot.jobs = jobs;
+    const groups = { Active: ['Approved', 'Deposit Paid', 'Scheduled', 'Installed', 'Trained', 'Signed Off', 'Quoted'], Leads: ['Lead', 'Site Survey'], Done: ['Final Paid', 'Cancelled'] };
+    const shown = AV.jobFilter === 'All' ? jobs : jobs.filter((j) => groups[AV.jobFilter].indexOf(j['Status']) >= 0);
+    $('avView').innerHTML = '<div class="chips">' + ['Active', 'Leads', 'Done', 'All'].map((f) => '<button class="chip' + (AV.jobFilter === f ? ' on' : '') + '" data-av="filter" data-f="' + f + '">' + f + '</button>').join('') + '</div>' +
+      '<button class="btn" data-av="newJob" style="margin:4px 0 8px">+ New job</button>' +
+      '<div class="card">' + (shown.length ? shown.map((j) => '<div class="task" data-av="job" data-id="' + esc(j['Job ID']) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(j['Client']) + '</div>' +
+        '<div class="m">' + esc(j['Job ID']) + ' · ' + esc(j['Job Type']) + (j['Install Date'] ? ' · Install ' + avDate(j['Install Date'], false) : j['Survey Date'] ? ' · Survey ' + avDate(j['Survey Date'], false) : '') + '</div></div>' +
+        '<div>' + avChip(j['Status']) + '</div></div>').join('') : '<div class="empty">No jobs here yet.</div>') + '</div>';
+  }
+  function avJobFields(j) {
+    j = j || {};
+    const dt = (v) => v ? (String(v).length === 10 ? v + 'T00:00' : String(v).slice(0, 16)) : '';
+    const sts = (AV.boot.statuses || []).filter((s) => s !== 'Signed Off' || j['Status'] === 'Signed Off');
+    return avField('Client (person or business)', avIn('client', j['Client'], ' required')) +
+      avTwo(avField('Contact name', avIn('contactName', j['Client Contact'])), avField('Client type', '<select name="clientType"><option></option>' + avOpts(AV_CLIENT_TYPES, j.clientType) + '</select>')) +
+      avTwo(avField('Phone', '<input type="tel" name="phone" value="' + esc(j['Client Phone'] || '') + '">'), avField('Email', '<input type="email" name="email" value="' + esc(j['Client Email'] || '') + '">')) +
+      avField('Site address', avIn('address', j['Site Address'])) +
+      avTwo(avField('Job type', '<select name="jobType">' + avOpts(AV_JOB_TYPES, j['Job Type'] || 'Install') + '</select>'), avField('Status', '<select name="status">' + avOpts(sts, j['Status'] || 'Lead') + '</select>')) +
+      avTwo(avField('Rate type', '<select name="rateType"><option></option>' + avOpts(AV_RATE_TYPES, j['Rate Type']) + '</select>'), avField('Est. hours', avNumIn('estHours', j['Est. Hours']))) +
+      avTwo(avField('Site survey', '<input type="datetime-local" name="surveyDate" value="' + dt(j['Survey Date']) + '">'), avField('Install / work date', '<input type="datetime-local" name="installDate" value="' + dt(j['Install Date']) + '">')) +
+      avChk('travelBillable', avTrue(j['Travel Billable']), 'Over an hour away (bill clocked travel time)') +
+      avField('Notes', '<textarea name="notes">' + esc(j['Notes'] || '') + '</textarea>');
+  }
+  function avReadJob(f) {
+    const dt = (n) => { const v = fv(f, n); return v ? (v.slice(11) === '00:00' ? v.slice(0, 10) : v) : ''; };
+    return { client: fv(f, 'client'), contactName: fv(f, 'contactName'), clientType: fv(f, 'clientType'), phone: fv(f, 'phone'), email: fv(f, 'email'), address: fv(f, 'address'),
+      jobType: fv(f, 'jobType'), status: fv(f, 'status'), rateType: fv(f, 'rateType'), estHours: fv(f, 'estHours'), surveyDate: dt('surveyDate'), installDate: dt('installDate'), travelBillable: fc(f, 'travelBillable'), notes: fv(f, 'notes') };
+  }
+  function avPicker(jobType) {
+    const cats = {};
+    (AV.boot.library || []).forEach((r, i) => { (cats[r['Category']] = cats[r['Category']] || []).push(Object.assign({ i }, r)); });
+    return Object.keys(cats).map((c) => '<div class="group-h">' + esc(c) + '</div>' + cats[c].map((r) => avChk('lib_' + r.i, avTrue(r['Enabled']) && r['Applies To'] === jobType, esc(r['Checklist Item']))).join('')).join('');
+  }
+  function avNewJob(pre) {
+    const master = AV.boot.settings && AV.boot.settings['Checklist Master'], j = Object.assign({}, pre || {});
+    const f = avModal('New SGAV job', avJobFields(j) +
+      (master ? '<div class="card"><h2>Checklist for this job <span>pre-ticked for job type</span></h2><div id="avPick">' + avPicker(j['Job Type'] || 'Install') + '</div>' + avField('Add a custom item', avIn('customItem', '', ' placeholder="e.g. Mount projector screen in sanctuary"')) + '</div>' : '') +
+      avChk('addToContacts', true, 'Add to contacts (tagged SGAV)'),
+      async (form) => {
+        const d = avReadJob(form); d.addToContacts = fc(form, 'addToContacts');
+        if (master) { d.checklist = (AV.boot.library || []).map((r, i) => ({ category: r['Category'], item: r['Checklist Item'], enabled: fc(form, 'lib_' + i) })).filter((c) => c.enabled); if (fv(form, 'customItem')) d.checklist.push({ category: 'Custom', item: fv(form, 'customItem'), enabled: true }); }
+        else d.checklist = [];
+        const r = await avApi('createJob', d); toast('Created ' + r.jobId + ' with its Drive folder'); closeSheet(); avGo('job', r.jobId);
+      }, 'Create job');
+    if (master) f.elements.jobType.addEventListener('change', () => { $('avPick').innerHTML = avPicker(f.elements.jobType.value); });
+  }
+
+  // ---------- job detail ----------
+  async function avJob(id) {
+    if (!AV.job || AV.job.job['Job ID'] !== id) $('avView').innerHTML = '<div class="empty">Loading job…</div>';
+    const d = await avApi('getJob', id); AV.job = d;
+    const j = d.job, c = d.costing || {}, time = d.time || [], cl = d.checklist || [];
+    const mine = d.openClock && d.openClock['Job ID'] === id, hourly = j['Job Type'] !== 'Install';
+    const unbilled = time.filter((t) => t['Clock Out'] && avTrue(t['Billable']) && !avTrue(t['Billed']));
+    const enabled = cl.filter((r) => avTrue(r['Enabled'])), done = enabled.filter((r) => avTrue(r['Done'])).length;
+    const cats = {}; cl.forEach((r) => { (cats[r['Category']] = cats[r['Category']] || []).push(r); });
+    const tile = (n, l) => '<div class="av-tile"><div class="n" style="font-size:15px">' + n + '</div><div class="l">' + l + '</div></div>';
+    const signed = j['Status'] === 'Signed Off' || j['Status'] === 'Final Paid';
+    $('avView').innerHTML = '<button class="btn ghost small" data-av="back" style="margin:4px 0">‹ Jobs</button>' +
+      (d.openClock && !mine ? avClockBanner(d.openClock) : '') +
+      '<div class="card"><h2 style="text-transform:none;font-size:17px;color:var(--text);letter-spacing:0">' + esc(j['Client']) + ' ' + avChip(j['Paid Status'] || 'Unpaid') + '</h2>' +
+        '<div class="note">' + esc(j['Job ID']) + ' · ' + esc(j['Job Type']) + (j['Rate Type'] ? ' · ' + esc(j['Rate Type']) : '') + '</div>' +
+        (j['Site Address'] ? '<div style="margin-top:6px;font-size:14px"><a style="color:var(--blue)" href="https://maps.google.com/?q=' + encodeURIComponent(j['Site Address']) + '" target="_blank" rel="noopener">' + esc(j['Site Address']) + '</a></div>' : '') +
+        '<div style="margin-top:4px;font-size:14px">' + esc(j['Client Contact'] || '') + (j['Client Phone'] ? ' · <a style="color:var(--blue)" href="tel:' + esc(j['Client Phone']) + '">' + esc(j['Client Phone']) + '</a>' : '') + (j['Client Email'] ? ' · <a style="color:var(--blue)" href="mailto:' + esc(j['Client Email']) + '">' + esc(j['Client Email']) + '</a>' : '') + '</div>' +
+        '<div class="note" style="margin-top:4px">' + (j['Survey Date'] ? 'Survey ' + avDate(j['Survey Date']) + ' · ' : '') + (j['Install Date'] ? 'Install ' + avDate(j['Install Date']) : '') + '</div>' +
+        avField('Status', '<select id="avStatus">' + avOpts(AV.boot.statuses || [], j['Status']) + '</select>') +
+        '<div class="row"><button class="btn ghost small" data-av="editJob">Edit details</button>' + (j['Photo/Docs Folder'] ? '<a class="btn ghost small" href="' + esc(j['Photo/Docs Folder']) + '" target="_blank" rel="noopener">Job folder</a>' : '') + '</div>' +
+        (j['Notes'] ? '<div class="note" style="margin-top:8px;white-space:pre-wrap">' + esc(j['Notes']) + '</div>' : '') + '</div>' +
+
+      '<div class="card"><h2>Time clock <span>' + esc(c.hours || 0) + ' hrs logged</span></h2>' +
+        (mine ? '<div class="av-banner"><div style="flex:1"><b>' + esc(d.openClock['Entry Type']) + '</b> since ' + avDate(d.openClock['Clock In']) + '</div><button class="btn small" data-av="clockOut" data-id="' + esc(d.openClock['Entry ID']) + '">Clock out</button></div>'
+          : '<div class="row"><button class="btn ghost" data-av="clockIn" data-t="Travel">Start travel</button><button class="btn" data-av="clockIn" data-t="On-site">Clock in</button></div>' +
+            '<label class="row" style="gap:10px;margin:8px 0;font-size:14px"><input type="checkbox" id="avEmerg" style="width:20px;height:20px">Emergency / holiday</label>' +
+            (avTrue(j['Travel Billable']) ? '' : '<div class="note">Travel is logged but not billed on this job (under an hour away).</div>')) +
+        time.slice(-8).reverse().map((t) => '<div class="task"><div class="li-main"><div class="t" style="font-weight:500">' + esc(t['Entry Type']) + ' <span class="note">' + avDate(t['Clock In']) + (t['Clock Out'] ? '–' + avDate(t['Clock Out']).split(' ').slice(2).join(' ') : ' (open)') + '</span></div>' +
+          '<div class="m">' + esc(t['Rate Type'] || '') + (avTrue(t['Billed']) ? ' · billed' : '') + (!avTrue(t['Billable']) ? ' · not billable' : '') + '</div></div>' +
+          '<div class="li-right note">' + (t['Hours'] !== '' && t['Hours'] != null ? t['Hours'] + ' h' : '') + '<br>' + (t['Amount'] !== '' && t['Amount'] != null ? avMoney(t['Amount']) : '') + '</div></div>').join('') +
+        (hourly && unbilled.length ? '<button class="btn small" data-av="billTime" style="margin-top:8px">Bill unbilled time (' + unbilled.length + ')</button>' : '') + '</div>' +
+
+      '<div class="card"><h2>Quotes</h2><div class="row" style="flex-wrap:wrap">' +
+        (d.openRequest ? '<span class="av-chip amb">Building from survey · asked ' + avDate(d.openRequest['Requested']) + '</span>' : '<button class="btn ghost small" data-av="buildQuote">Build quote from survey</button>') +
+        '<button class="btn small" data-av="quote">+ New quote</button></div>' +
+        ((d.quotes || []).length ? d.quotes.slice().reverse().map(avQuoteRow).join('') : '<div class="note" style="margin-top:8px">No quotes yet. Start your Granola note with “' + esc(j['Job ID']) + '” at the survey.</div>') + '</div>' +
+
+      '<div class="card"><h2>Payments <button class="btn ghost small" data-av="addPay">+ Add</button></h2>' +
+        ((d.payments || []).length ? d.payments.map((p) => '<div class="task"><div class="li-main"><div class="t">' + esc(p['Milestone']) + '</div>' +
+          '<div class="m">' + esc(p['Payment ID']) + (p['Invoice #'] ? ' · Inv ' + esc(p['Invoice #']) : '') + (p['Date Paid'] ? ' · paid ' + avDate(p['Date Paid'], false) + ' ' + esc(p['Method'] || '') : '') + '</div></div>' +
+          '<div class="li-right">' + avMoney(p['Amount Due']) + '<br>' + (avNum(p['Amount Paid']) ? '<span class="av-chip ok">Paid</span>' : '<button class="btn ghost small" data-av="recordPay" data-id="' + esc(p['Payment ID']) + '">Record</button>') + '</div></div>').join('')
+          : '<div class="note">Payment milestones appear when a quote is approved.</div>') + '</div>' +
+
+      '<div class="card"><h2>Change orders <button class="btn ghost small" data-av="newCO">+ New</button></h2>' +
+        ((d.changeOrders || []).length ? d.changeOrders.map((co) => '<div class="task"><div class="li-main"><div class="t">' + esc(co['Change Order ID']) + ' ' + avChip(co['Status']) + '</div>' +
+          '<div class="m">' + esc(co['Description']) + '</div>' + (co['PDF Link'] ? '<a class="note" style="color:var(--blue)" href="' + esc(co['PDF Link']) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</div>' +
+          '<div class="li-right">' + avMoney(co['Change Order Total']) + '<div class="row" style="justify-content:flex-end;gap:6px;margin-top:4px">' +
+          (co['Status'] === 'Draft' ? '<button class="btn ghost small" data-av="sendCO" data-id="' + esc(co['Change Order ID']) + '">Send</button>' : '') +
+          (['Draft', 'Sent'].indexOf(co['Status']) >= 0 ? '<button class="btn small" data-av="approveCO" data-id="' + esc(co['Change Order ID']) + '">Approve</button>' : '') + '</div></div></div>').join('')
+          : '<div class="note">None. Changes can only be billed after the client approves them.</div>') + '</div>' +
+
+      '<div class="card"><h2>Job costing <button class="btn small" data-av="materials">+ Materials</button></h2><div class="av-grid">' +
+        tile(avMoney(c.contract), 'Contract' + (c.changeOrders ? ' (incl. COs)' : '')) + tile(avMoney(c.paid), 'Paid in') + tile(avMoney(c.costs), 'Costs') + tile(avMoney(c.projectedProfit), 'Projected profit') + tile(avMoney(c.profitSoFar), 'Profit so far') + tile(esc(c.hours || 0), 'Hours') + '</div>' +
+        (c.expenses || []).map((e) => '<div class="task"><div class="li-main"><div class="t" style="font-weight:500;font-size:14px">' + esc(e.description) + '</div><div class="m">' + avDate(e.date, false) + ' · ' + esc(e.vendor) + ' · ' + esc(e.category) + (e.receipt ? ' · <a style="color:var(--blue)" href="' + esc(e.receipt) + '" target="_blank" rel="noopener">receipt</a>' : '') + '</div></div><div class="li-right note">' + avMoney(e.amount) + '</div></div>').join('') + '</div>' +
+
+      '<div class="card"><h2>Checklist ' + (d.checklistMaster ? '<span>' + done + '/' + enabled.length + ' done</span>' : '') + '</h2>' +
+        (!d.checklistMaster ? '<div class="note">Checklists are switched off in Admin.</div>' :
+          (Object.keys(cats).map((cat) => '<div class="group-h">' + esc(cat) + '</div>' + cats[cat].map((r) => '<div class="task' + (avTrue(r['Enabled']) ? '' : ' av-off') + '" style="align-items:center">' +
+            '<input type="checkbox" data-avck="done" data-row="' + esc(r._row) + '"' + (avTrue(r['Done']) ? ' checked' : '') + (avTrue(r['Enabled']) ? '' : ' disabled') + ' style="width:22px;height:22px;flex:none">' +
+            '<div class="li-main" style="font-size:14px">' + esc(r['Checklist Item']) + (r['Date'] ? '<div class="note">' + avDate(r['Date'], false) + '</div>' : '') + '</div>' +
+            '<label class="av-switch" title="Use this item on this job"><input type="checkbox" data-avck="enabled" data-row="' + esc(r._row) + '"' + (avTrue(r['Enabled']) ? ' checked' : '') + '><span></span></label></div>').join('')).join('') || '<div class="note">No items on this job.</div>') +
+          '<div class="row" style="margin-top:8px"><input type="text" id="avNewItem" placeholder="Add an item" style="flex:1;margin:0"><button class="btn ghost small" data-av="addItem">Add item</button></div>') +
+        (signed ? '<div class="note" style="margin-top:8px">Signed off ' + avDate(j['Sign-off Date'], false) + '</div>' : '<button class="btn" data-av="signOff" style="margin-top:10px">Sign off job</button>') + '</div>' +
+
+      '<div class="card"><h2>Warranty &amp; maintenance</h2>' +
+        (j['Warranty End'] ? '<div style="font-size:14px">Warranty through <b>' + avDate(j['Warranty End'], false) + '</b> <span class="note">· reminder ' + avDate(j['Warranty Reminder Date'], false) + '</span></div>' +
+          (j['Maintenance Offered'] ? '<div class="note">Offered ' + esc(j['Maintenance Plan']) + ' on ' + avDate(j['Maintenance Offered'], false) + '</div>' : '') +
+          '<select id="avPlan">' + (d.plans || []).filter((p) => p.enabled).map((p) => '<option value="' + esc(p.plan) + '">' + esc(p.plan) + ' · ' + avMoney(Math.max(p.annual, Math.round(avNum(j['Quote Total']) * 0.08))) + '/yr</option>').join('') + '</select>' +
+          '<button class="btn ghost small" data-av="offerPlan">Draft maintenance offer</button>'
+          : '<div class="note">The one-year warranty starts at sign-off. A red reminder goes on the calendar a month before it ends.</div>') + '</div>' +
+
+      '<div class="card"><h2>Subcontractors <button class="btn ghost small" data-av="addSub" data-id="' + esc(id) + '">+ Add</button></h2>' +
+        ((d.subs || []).length ? d.subs.map((s) => '<div class="task"><div class="li-main"><div class="t" style="font-weight:500">' + esc(s['Subcontractor']) + '</div><div class="m">' + avDate(s['Work Date'], false) + ' · ' + esc(s['Pay Type']) + (s['Hours'] ? ' · ' + s['Hours'] + ' h' : '') + '</div></div>' +
+          '<div class="li-right">' + (s['Amount Paid'] ? avMoney(s['Amount Paid']) : '<span class="av-chip amb">unpaid</span>') + '</div></div>').join('') : '<div class="note">None on this job.</div>') + '</div>';
+
+    $('avStatus').onchange = async (e) => {
+      const v = e.target.value;
+      if (v === 'Signed Off') { e.target.value = j['Status']; return avSignOff(); }
+      try { await avApi('updateJob', id, { Status: v }); toast('Status: ' + v); avJob(id); } catch (er) { e.target.value = j['Status']; avErr(er); }
+    };
+  }
+  function avQuoteRow(q) {
+    const totals = Object.keys(q.totals || {}).map((t) => (t === 'Standard' ? '' : t + ' ') + avMoney(q.totals[t])).join(' · ');
+    const k = ' data-q="' + esc(q.quoteId) + '" data-rev="' + esc(q.rev) + '"';
+    return '<div class="task"><div class="li-main"><div class="t">' + esc(q.quoteId + q.rev) + ' ' + avChip(q.status) + (q.tiersOn ? ' <span class="av-chip blue">tiers</span>' : '') + '</div>' +
+      '<div class="m">' + totals + (q.status === 'Approved' && q.approvedTier && q.approvedTier !== 'Standard' ? ' · approved ' + esc(q.approvedTier) : '') + (q.sentDate ? ' · sent ' + avDate(q.sentDate, false) : '') + '</div>' +
+      (q.pdf ? '<a class="note" style="color:var(--blue)" href="' + esc(q.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '') +
+      '<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">' +
+        (q.status === 'Draft' ? '<button class="btn ghost small" data-av="quote"' + k + '>Edit</button><button class="btn small" data-av="sendQuote"' + k + '>Send PDF</button>' : '') +
+        (q.status === 'Sent' ? '<button class="btn small" data-av="approveQuote"' + k + '>Approved</button><button class="btn ghost small" data-av="declineQuote"' + k + '>Declined</button><button class="btn ghost small" data-av="quote"' + k + '>Revise</button>' : '') +
+        (q.status === 'Declined' ? '<button class="btn ghost small" data-av="quote"' + k + '>Revise</button>' : '') + '</div></div></div>';
+  }
+  function avEditJob() {
+    const j = AV.job.job;
+    avModal('Edit ' + j['Job ID'], avJobFields(j), async (f) => {
+      const d = avReadJob(f);
+      await avApi('updateJob', j['Job ID'], { 'Client': d.client, 'Client Contact': d.contactName, 'Client Phone': d.phone, 'Client Email': d.email, 'Site Address': d.address, 'Job Type': d.jobType, 'Status': d.status,
+        'Rate Type': d.rateType, 'Est. Hours': d.estHours, 'Survey Date': d.surveyDate, 'Install Date': d.installDate, 'Travel Billable': d.travelBillable, 'Notes': d.notes });
+      toast('Saved — calendar updated'); closeSheet(); avJob(j['Job ID']);
+    });
+  }
+  function avSignOff() {
+    const d = AV.job, open = d.checklistMaster ? (d.checklist || []).filter((r) => avTrue(r['Enabled']) && !avTrue(r['Done'])).length : 0;
+    avModal('Sign off ' + d.job['Job ID'], (open ? '<div class="av-banner">' + open + ' checklist item(s) still open. Finish them or switch them off for this job first.</div>' : '') +
+      '<p class="note">This sets the one-year workmanship warranty, puts a red reminder on the calendar a month before it ends, and saves a sign-off PDF to the job folder.</p>' +
+      avField('Client name (accepting the work)', avIn('client', d.job['Client Contact'] || '', ' required')),
+      async (f) => { const r = await avApi('signOff', d.job['Job ID'], fv(f, 'client')); toast('Signed off · warranty through ' + avDate(r.warrantyEnd, false)); closeSheet(); avJob(d.job['Job ID']); }, 'Sign off');
+  }
+
+  // ---------- quote editor ----------
+  function avQuoteEditor(quoteId, rev) {
+    const job = AV.job.job, s = AV.boot.settings || {}, markup = s['Materials Markup %'];
+    if (quoteId) {
+      const q = AV.job.quotes.find((x) => x.quoteId === quoteId && x.rev === rev);
+      AV.QE = { quoteId, rev, status: q.status, tiersOn: q.tiersOn, notes: q.notes || '', lines: (q.lines || []).map((l) => ({ tier: l['Tier'] || 'Standard', lineType: l['Line Type'], description: l['Description'], qty: l['Qty'], unitCost: l['Unit Cost'], markup: l['Markup %'] })) };
+    } else AV.QE = { quoteId: null, rev: '', status: 'Draft', tiersOn: false, notes: '', lines: [{ tier: 'Standard', lineType: 'Labor', description: 'Installation labor', qty: 1, unitCost: s['Rate Standard'], markup: 0 }] };
+    const QE = AV.QE;
+    const title = QE.quoteId ? (QE.status === 'Draft' ? 'Edit ' + QE.quoteId + QE.rev : 'Revise ' + QE.quoteId + ' (new revision)') : 'New quote · ' + job['Client'];
+    avModal(title, '<label class="row" style="gap:10px;margin:6px 0;font-size:14px"><span class="av-switch"><input type="checkbox" id="avQeTiers"' + (QE.tiersOn ? ' checked' : '') + '><span></span></span>Good / Better / Best tiers</label>' +
+      '<div class="note" id="avQeHelp"' + (QE.tiersOn ? '' : ' hidden') + '>“Standard” lines are included in every option.</div><div id="avQeLines"></div>' +
+      '<div class="row" style="flex-wrap:wrap;gap:6px"><button type="button" class="btn ghost small" data-av="qeAdd" data-t="Labor">+ Labor</button><button type="button" class="btn ghost small" data-av="qeAdd" data-t="Materials">+ Materials</button><button type="button" class="btn ghost small" data-av="qeAdd" data-t="Travel">+ Travel</button></div>' +
+      '<div class="card" id="avQeTotals"></div>' + avField('Scope (shows on the PDF)', '<textarea name="notes">' + esc(QE.notes) + '</textarea>') +
+      '<div class="note">Materials default to ' + esc(markup) + '% markup. Clients see the marked-up unit price, not the markup.</div>',
+      async (f) => {
+        QE.notes = fv(f, 'notes');
+        const r = await avApi('saveQuote', { jobId: job['Job ID'], quoteId: QE.quoteId, rev: QE.rev, tiersOn: QE.tiersOn, notes: QE.notes, lines: QE.lines.filter((l) => l.description || avNum(l.unitCost)) });
+        toast('Saved ' + r.quoteId + r.rev + ' as a draft'); closeSheet(); avJob(job['Job ID']);
+      }, 'Save draft');
+    avQeRender();
+  }
+  function avQeRender() {
+    const QE = AV.QE, markup = (AV.boot.settings || {})['Materials Markup %'];
+    $('avQeLines').innerHTML = QE.lines.map((l, i) => '<div class="av-line">' +
+      '<div class="row">' + (QE.tiersOn ? '<select data-qe="tier" data-i="' + i + '" style="margin:0">' + avOpts(['Standard', 'Good', 'Better', 'Best'], l.tier) + '</select>' : '') +
+        '<select data-qe="lineType" data-i="' + i + '" style="margin:0">' + avOpts(['Labor', 'Materials', 'Travel'], l.lineType) + '</select>' +
+        '<button type="button" class="icon-btn" data-av="qeDel" data-i="' + i + '" aria-label="Remove line">✕</button></div>' +
+      '<input type="text" data-qe="description" data-i="' + i + '" placeholder="Description" value="' + esc(l.description) + '" style="margin:6px 0">' +
+      '<div class="row" style="gap:6px"><input type="text" inputmode="decimal" data-qe="qty" data-i="' + i + '" placeholder="Qty" value="' + esc(l.qty) + '" style="margin:0">' +
+        '<input type="text" inputmode="decimal" data-qe="unitCost" data-i="' + i + '" placeholder="' + (l.lineType === 'Materials' ? 'Your cost' : 'Rate') + '" value="' + esc(l.unitCost) + '" style="margin:0">' +
+        '<input type="text" inputmode="decimal" data-qe="markup" data-i="' + i + '" placeholder="' + (l.lineType === 'Materials' ? esc(markup) : 0) + '% mk" value="' + esc(l.markup) + '" style="margin:0"></div></div>').join('');
+    avQeTotals();
+  }
+  function avQeLine(l) {
+    const mk = (l.markup === '' || l.markup == null) ? (l.lineType === 'Materials' ? avNum((AV.boot.settings || {})['Materials Markup %']) : 0) : avNum(l.markup);
+    return (avNum(l.qty) || 1) * avNum(l.unitCost) * (1 + mk / 100);
+  }
+  function avQeTotals() {
+    const QE = AV.QE, sum = (arr) => arr.reduce((a, l) => a + avQeLine(l), 0);
+    let h;
+    if (!QE.tiersOn) h = '<b>Total ' + avMoney(sum(QE.lines)) + '</b>';
+    else {
+      const base = QE.lines.filter((l) => l.tier === 'Standard');
+      h = ['Good', 'Better', 'Best'].filter((t) => QE.lines.some((l) => l.tier === t)).map((t) => '<div class="row" style="justify-content:space-between;font-size:14px"><span>' + t + '</span><b>' + avMoney(sum(base) + sum(QE.lines.filter((l) => l.tier === t))) + '</b></div>').join('') ||
+        '<span class="note">Tag lines Good / Better / Best to build options. Shared total ' + avMoney(sum(base)) + '</span>';
+    }
+    const t = sum(QE.lines);
+    $('avQeTotals').innerHTML = h + (QE.tiersOn ? '' : '<div class="note">Deposit 50% ' + avMoney(t * 0.5) + ' · Install 25% ' + avMoney(t * 0.25) + ' · Final 25% ' + avMoney(t * 0.25) + '</div>');
+  }
+  function avApproveQuote(id, rev) {
+    const q = AV.job.quotes.find((x) => x.quoteId === id && x.rev === rev), tiers = Object.keys(q.totals || {});
+    avModal('Quote ' + id + rev + ' approved', (q.tiersOn ? avField('Which option did they pick?', '<select name="tier">' + tiers.map((t) => '<option value="' + esc(t) + '">' + esc(t) + ' · ' + avMoney(q.totals[t]) + '</option>').join('') + '</select>')
+      : '<p>Total ' + avMoney((q.totals || {}).Standard) + '</p>') + '<p class="note">This sets the job total and creates the 50 / 25 / 25 payment milestones.</p>',
+      async (f) => { const r = await avApi('setQuoteStatus', id, rev, 'Approved', f.elements.tier ? f.elements.tier.value : ''); toast('Approved · ' + avMoney(r.total)); closeSheet(); avJob(AV.job.job['Job ID']); }, 'Mark approved');
+  }
+
+  // ---------- payments / change orders / materials ----------
+  function avRecordPay(pid) {
+    const p = AV.job.payments.find((x) => x['Payment ID'] === pid);
+    avModal('Record payment · ' + p['Milestone'], avTwo(avField('Amount received', avNumIn('amount', avNum(p['Amount Due']))), avField('Date', '<input type="date" name="date" value="' + avToday() + '">')) +
+      avTwo(avField('Method', '<select name="method">' + avOpts(AV_PAY_METHODS, 'Business Venmo') + '</select>'), avField('Invoice #', avIn('invoice', p['Invoice #'] || '', ' placeholder="LLC sequence"'))) +
+      avField('Venmo transaction ID / check #', avIn('txn', '')) + '<p class="note">Posts to the ledger as Stage Garrett AV income, tagged ' + esc(p['Job ID']) + '.</p>',
+      async (f) => { await avApi('recordPayment', pid, { amountPaid: fv(f, 'amount'), datePaid: fv(f, 'date'), method: fv(f, 'method'), invoice: fv(f, 'invoice'), txn: fv(f, 'txn') }); toast('Payment recorded'); closeSheet(); avJob(AV.job.job['Job ID']); }, 'Record');
+  }
+  function avAddPay() {
+    const j = AV.job.job;
+    avModal('Add a payment due', avField('Milestone', '<select name="milestone">' + avOpts(AV_MILESTONES, j['Job Type'] === 'Service Call' ? 'Service Call' : j['Job Type'] === 'Contract Labor' ? 'Contract Labor' : 'Cancellation Fee') + '</select>') +
+      avTwo(avField('Amount due', avNumIn('amount', '', ' required')), avField('Due date', '<input type="date" name="due" value="' + avToday() + '">')) + avField('Notes', avIn('notes', '')),
+      async (f) => { await avApi('addPayment', j['Job ID'], { milestone: fv(f, 'milestone'), amountDue: fv(f, 'amount'), dueDate: fv(f, 'due'), notes: fv(f, 'notes') }); toast('Added'); closeSheet(); avJob(j['Job ID']); });
+  }
+  function avNewCO() {
+    const j = AV.job.job;
+    avModal('New change order', avField('What’s changing?', '<textarea name="desc" required></textarea>') + avTwo(avField('Labor (client price)', avNumIn('labor', '')), avField('Materials (client price)', avNumIn('materials', ''))) + avField('Notes (internal)', avIn('notes', '')),
+      async (f) => { await avApi('saveChangeOrder', j['Job ID'], { description: fv(f, 'desc'), labor: fv(f, 'labor'), materials: fv(f, 'materials'), notes: fv(f, 'notes') }); toast('Change order drafted'); closeSheet(); avJob(j['Job ID']); });
+  }
+  function avApproveCO(id) {
+    avModal('Client approved ' + id, avField('Approved by', avIn('by', AV.job.job['Client Contact'] || '', ' required')) + '<p class="note">Creates a payment due for this change order.</p>',
+      async (f) => { await avApi('approveChangeOrder', id, fv(f, 'by')); toast('Approved and added to payments'); closeSheet(); avJob(AV.job.job['Job ID']); }, 'Approve');
+  }
+  function avMaterials() {
+    const j = AV.job.job;
+    avModal('Add materials · ' + j['Job ID'], avTwo(avField('Vendor', avIn('vendor', '', ' placeholder="e.g. Big Dudes"')), avField('Cost', avNumIn('amount', '', ' required'))) +
+      avField('What did you buy?', avIn('desc', '', ' placeholder="e.g. Cat6 box, keystones, wall plates"')) + avField('Paid with', '<select name="method">' + avOpts(AV_SPEND_METHODS, 'Stage Garrett LLC card') + '</select>') +
+      avField('Receipt photo', '<input type="file" name="receipt" accept="image/*,application/pdf" style="display:block;margin:6px 0 10px">') +
+      '<p class="note">Submit writes this straight into the ledger (Stage Garrett AV, ' + esc(j['Job ID']) + ') and saves the receipt to this month’s Outcome folder.</p>',
+      async (f) => {
+        const receipt = await avReadFile(f.elements.receipt.files[0]);
+        await avApi('addMaterials', j['Job ID'], { vendor: fv(f, 'vendor'), amount: fv(f, 'amount'), description: fv(f, 'desc'), method: fv(f, 'method'), receipt });
+        toast('Added to the ledger'); closeSheet(); avJob(j['Job ID']);
+      }, 'Submit to ledger');
+  }
+
+  // ---------- clients ----------
+  async function avClients() {
+    const list = await avApi('listClients'); AV.clients = list;
+    $('avView').innerHTML = '<div class="note" style="margin:6px 0">' + list.length + ' SGAV contacts (shared contacts sheet)</div><button class="btn" data-av="addClient" style="margin-bottom:8px">+ Add client</button>' +
+      '<div class="card">' + (list.length ? list.map((c, i) => '<div class="task"><div class="li-main"><div class="t">' + esc(c.name) + (c.type ? ' <span class="av-chip">' + esc(c.type) + '</span>' : '') + '</div>' +
+        '<div class="m">' + esc(c.contact || '') + (c.phone ? ' · <a style="color:var(--blue)" href="tel:' + esc(c.phone) + '">' + esc(c.phone) + '</a>' : '') + (c.email ? ' · <a style="color:var(--blue)" href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a>' : '') + '</div>' +
+        (c.address ? '<div class="m">' + esc(c.address) + '</div>' : '') +
+        '<div class="m">' + (c.jobs || []).map((id) => '<button class="av-chip" data-av="job" data-id="' + esc(id) + '" style="border:0;cursor:pointer">' + esc(id) + '</button>').join(' ') + '</div></div>' +
+        '<button class="btn ghost small" data-av="jobFor" data-i="' + i + '">New job</button></div>').join('') : '<div class="empty">No SGAV clients yet.</div>') + '</div>';
+  }
+  function avAddClient() {
+    avModal('Add SGAV client', avField('Name (person or business)', avIn('name', '', ' required')) +
+      avTwo(avField('Type', '<select name="type">' + avOpts(AV_CLIENT_TYPES, 'Residential') + '</select>'), avField('Contact person', avIn('contact', ''))) +
+      avTwo(avField('Phone', '<input type="tel" name="phone">'), avField('Email', '<input type="email" name="email">')) + avField('Address', avIn('address', '')) +
+      avTwo(avField('City', avIn('city', '')), avField('State', '<select name="state">' + avOpts(['Kansas', 'Missouri'], 'Kansas') + '</select>')) + avField('Notes', avIn('notes', '')),
+      async (f) => {
+        await avApi('addClient', { name: fv(f, 'name'), type: fv(f, 'type'), contactPerson: fv(f, 'contact'), phone: fv(f, 'phone'), email: fv(f, 'email'), address: fv(f, 'address'), city: fv(f, 'city'), state: fv(f, 'state'), notes: fv(f, 'notes'), status: 'Active Client' });
+        toast('Added (tagged SGAV)'); closeSheet(); avClients();
+      });
+  }
+
+  // ---------- subs ----------
+  async function avSubs() {
+    const d = await avApi('listSubs');
+    $('avView').innerHTML = '<div class="note" style="margin:6px 0">1099-NEC needed at $2,000/yr per person</div><button class="btn" data-av="addSub" data-id="" style="margin-bottom:8px">+ Log sub work</button>' +
+      '<div class="card"><h2>This year</h2>' + ((d.summary || []).length ? d.summary.map((s) => '<div class="task"><div class="li-main"><div class="t">' + esc(s.name) + ' ' + (s.w9 ? '<span class="av-chip ok">W-9</span>' : '<span class="av-chip">no W-9</span>') + (s.flag ? ' <span class="av-chip red">' + esc(s.flag) + '</span>' : '') + '</div>' +
+        '<div class="av-bar" style="max-width:220px"><i style="width:' + Math.min(100, s.ytd / 20) + '%"></i></div></div><div class="li-right">' + avMoney(s.ytd) + '</div></div>').join('') : '<div class="empty">No subcontractors logged yet.</div>') + '</div>' +
+      '<div class="card"><h2>Recent</h2>' + ((d.entries || []).map((e) => '<div class="task"><div class="li-main"><div class="t" style="font-weight:500">' + esc(e['Subcontractor']) + '</div><div class="m">' + esc(e['Job ID'] || 'No job') + ' · ' + avDate(e['Work Date'], false) + ' · ' + esc(e['Method'] || '') + '</div></div>' +
+        '<div class="li-right">' + (e['Amount Paid'] ? avMoney(e['Amount Paid']) : '<span class="av-chip amb">unpaid</span>') + '</div></div>').join('') || '<div class="empty">—</div>') + '</div>';
+  }
+  async function avAddSub(jobId) {
+    let jobs = (AV.boot.jobs || []);
+    if (!jobs.length) { try { jobs = await avApi('listJobs'); AV.boot.jobs = jobs; } catch (e) { return avErr(e); } }
+    const f = avModal('Log subcontractor work', avField('Subcontractor', avIn('name', '', ' required')) +
+      avField('Job', '<select name="job"><option value="">— none —</option>' + jobs.map((j) => '<option value="' + esc(j['Job ID']) + '"' + (j['Job ID'] === jobId ? ' selected' : '') + '>' + esc(j['Job ID']) + ' · ' + esc(j['Client']) + '</option>').join('') + '</select>') +
+      avTwo(avField('Work date', '<input type="date" name="workDate" value="' + avToday() + '">'), avField('Pay type', '<select name="payType">' + avOpts(['Hourly', 'Flat'], 'Hourly') + '</select>')) +
+      avTwo(avField('Hours', avNumIn('hours', '')), avField('Rate / flat amount', avNumIn('rate', ''))) +
+      avTwo(avField('Amount paid', avNumIn('amount', '', ' placeholder="blank = not paid yet"')), avField('Date paid', '<input type="date" name="datePaid" value="' + avToday() + '">')) +
+      avTwo(avField('Method', '<select name="method">' + avOpts(['Business Venmo', 'Cash', 'Check'], 'Business Venmo') + '</select>'), avField('Venmo ID / receipt #', avIn('txn', ''))) +
+      avChk('w9', false, 'W-9 on file') + avField('Notes', avIn('notes', '')) + '<p class="note">Paid amounts post to the ledger as contract labor (Line 11) for this job.</p>',
+      async (form) => {
+        await avApi('addSub', { name: fv(form, 'name'), jobId: fv(form, 'job'), workDate: fv(form, 'workDate'), payType: fv(form, 'payType'), hours: fv(form, 'hours'), rate: fv(form, 'rate'), amountPaid: fv(form, 'amount'),
+          datePaid: fv(form, 'datePaid'), method: fv(form, 'method'), txn: fv(form, 'txn'), w9: fc(form, 'w9'), notes: fv(form, 'notes') });
+        toast('Logged'); closeSheet(); if (AV.view === 'job') avJob(AV.arg); else avSubs();
+      });
+    const calc = () => { if (f.elements.payType.value === 'Hourly' && avNum(f.elements.hours.value) && avNum(f.elements.rate.value)) f.elements.amount.value = (avNum(f.elements.hours.value) * avNum(f.elements.rate.value)).toFixed(2); };
+    f.elements.hours.addEventListener('input', calc); f.elements.rate.addEventListener('input', calc);
+  }
+
+  // ---------- admin ----------
+  async function avAdmin() {
+    AV.boot = await avApi('bootstrap');
+    const s = AV.boot.settings || {}, lib = AV.boot.library || [], cats = {};
+    lib.forEach((r) => { (cats[r['Category']] = cats[r['Category']] || []).push(r); });
+    const sIn = (k, label, num, ph) => avField(label, '<input type="text"' + (num ? ' inputmode="decimal"' : '') + ' name="' + esc(k) + '" data-num="' + (num ? 1 : 0) + '" value="' + esc(s[k] == null ? '' : s[k]) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + '>');
+    $('avView').innerHTML =
+      '<div class="card"><h2>Checklists</h2><label class="row" style="gap:10px;font-size:14px"><span class="av-switch"><input type="checkbox" id="avMaster"' + (s['Checklist Master'] ? ' checked' : '') + '><span></span></span>Master switch — checklists on for all jobs</label>' +
+        '<div class="note" style="margin-top:6px">Off: checklists are hidden and not required to sign off a job. Each job still keeps its own item choices.</div></div>' +
+      '<div class="card"><h2>Checklist library <span>pre-ticks new jobs</span></h2><div class="note">Switching an item off here only changes new jobs. Jobs already created keep their own list.</div>' +
+        Object.keys(cats).map((c) => '<div class="group-h">' + esc(c) + '</div>' + cats[c].map((r) => '<div class="task' + (avTrue(r['Enabled']) ? '' : ' av-off') + '" style="align-items:center"><div class="li-main" style="font-size:14px">' + esc(r['Checklist Item']) + ' <span class="av-chip">' + esc(r['Applies To']) + '</span></div>' +
+          '<label class="av-switch"><input type="checkbox" data-avlib="' + esc(r._row) + '"' + (avTrue(r['Enabled']) ? ' checked' : '') + '><span></span></label></div>').join('')).join('') +
+        '<form id="avLibForm" style="margin-top:8px">' + avTwo('<input type="text" name="cat" list="avCats" placeholder="Category">', '<select name="applies">' + avOpts(AV_JOB_TYPES, 'Install') + '</select>') +
+        '<input type="text" name="item" placeholder="New checklist item"><datalist id="avCats">' + Object.keys(cats).map((c) => '<option>' + esc(c) + '</option>').join('') + '</datalist>' +
+        '<button class="btn ghost small" type="submit">Add to library</button></form></div>' +
+      '<div class="card"><h2>Business settings</h2><form id="avSetForm">' +
+        avTwo(sIn('Monthly Income Goal', 'Monthly income goal', true), sIn('Public Name', 'Public name (on quotes)')) +
+        avTwo(sIn('Business Phone', 'Business phone'), sIn('Review Delay Days', 'Review email delay (days)', true)) +
+        sIn('Google Review Link', 'Google review link', false, 'Add once the Business Profile is live') +
+        avTwo(sIn('Follow-up 1 Days', 'First follow-up (days)', true), sIn('Follow-up 2 Days After First', 'Check-in after (days)', true)) +
+        '<button class="btn small" type="submit">Save settings</button></form><div class="note" style="margin-top:6px">Rates and markup live in the SGAV Settings tab of the dashboard sheet.</div></div>' +
+      '<div class="card"><h2>Maintenance plans</h2>' + (AV.boot.plans || []).map((p) => '<div class="task' + (p.enabled ? '' : ' av-off') + '"><div class="li-main"><div class="t">' + esc(p.plan) + ' <span class="note">' + esc(p.visits) + ' visit(s)/yr</span></div><div class="m">' + esc(p.includes) + '</div></div>' +
+        '<div class="li-right">' + avMoney(p.annual) + '/yr' + (p.monthly ? '<br><span class="note">' + avMoney(p.monthly) + '/mo</span>' : '') + '</div></div>').join('') +
+        '<div class="note">Large systems: at least 8% of the system cost per year. Edit plans in the SGAV Maintenance Plans tab.</div></div>' +
+      '<div class="card"><h2>Lead intake form</h2>' + (s['Lead Form URL'] ? '<div style="word-break:break-all;font-size:14px"><a style="color:var(--blue)" href="' + esc(s['Lead Form URL']) + '" target="_blank" rel="noopener">' + esc(s['Lead Form URL']) + '</a></div><div class="note">Text or email this link. Each answer creates a Lead and an SGAV contact.</div>'
+        : '<div class="note">Creates a Google Form with all the intake questions, wired to Jobs and Contacts.</div><button class="btn small" data-av="makeForm" style="margin-top:8px">Create lead form</button>') + '</div>' +
+      '<div class="card"><h2>Automations</h2><div class="note">Every morning at about 7:20: quote follow-up drafts and thank-you emails.</div><button class="btn ghost small" data-av="runDaily" style="margin-top:8px">Run now</button></div>';
+    $('avMaster').onchange = async (e) => { try { await avApi('saveSettings', { 'Checklist Master': e.target.checked }); toast('Checklists ' + (e.target.checked ? 'on' : 'off')); AV.boot = await avApi('bootstrap'); } catch (er) { e.target.checked = !e.target.checked; avErr(er); } };
+    $('avSetForm').onsubmit = async (e) => {
+      e.preventDefault(); const m = {};
+      Array.from(e.target.elements).forEach((el) => { if (el.name) m[el.name] = el.dataset.num === '1' ? avNum(el.value) : el.value.trim(); });
+      const b = e.target.querySelector('button[type=submit]'); b.disabled = true;
+      try { await avApi('saveSettings', m); toast('Settings saved'); AV.boot = await avApi('bootstrap'); } catch (er) { avErr(er); } finally { b.disabled = false; }
+    };
+    $('avLibForm').onsubmit = async (e) => {
+      e.preventDefault(); const f = e.target, item = f.elements.namedItem('item').value.trim(); if (!item) return;
+      try { await avApi('addLibraryItem', f.elements.namedItem('cat').value.trim(), item, f.elements.namedItem('applies').value); toast('Added to library'); avAdmin(); } catch (er) { avErr(er); }
+    };
+  }
+
+  // ---------- actions ----------
+  async function avAction(b) {
+    const a = b.dataset.av, id = b.dataset.id, jid = AV.job && AV.job.job ? AV.job.job['Job ID'] : '';
+    const run = async (fn, after) => { b.disabled = true; try { await fn(); after && after(); } catch (e) { avErr(e); } finally { if (b.isConnected) b.disabled = false; } };
+    switch (a) {
+      case 'home': goTab('home'); return;
+      case 'close': closeSheet(); return;
+      case 'job': closeSheet(); avGo('job', id); return;
+      case 'back': avGo('jobs'); return;
+      case 'filter': AV.jobFilter = b.dataset.f; avJobs(); return;
+      case 'fLeads': AV.jobFilter = 'Leads'; avGo('jobs'); return;
+      case 'fActive': AV.jobFilter = 'Active'; avGo('jobs'); return;
+      case 'toQw': $('avQw') && $('avQw').scrollIntoView(); return;
+      case 'toOw': $('avOw') && $('avOw').scrollIntoView(); return;
+      case 'newJob': avNewJob(); return;
+      case 'jobFor': { const c = AV.clients[+b.dataset.i]; avNewJob({ 'Client': c.name, 'Client Contact': c.contact, 'Client Phone': c.phone, 'Client Email': c.email, 'Site Address': c.address, clientType: c.type }); return; }
+      case 'editJob': avEditJob(); return;
+      case 'clockOut': return run(async () => { const r = await avApi('clockOut', id); toast('Clocked out: ' + r.hours + ' hrs' + (r.segments > 1 ? ' (split at rate change)' : '')); }, () => avRender());
+      case 'clockIn': { const t = b.dataset.t, em = $('avEmerg') && $('avEmerg').checked; return run(async () => { await avApi('clockIn', jid, t, 'Garrett', em); toast(t === 'Travel' ? 'Travel started' : 'Clocked in'); }, () => avJob(jid)); }
+      case 'billTime': return run(async () => { const r = await avApi('billTime', jid); toast('Billed ' + avMoney(r.amount) + (r.note ? ' · ' + r.note : '')); }, () => avJob(jid));
+      case 'addItem': { const v = ($('avNewItem').value || '').trim(); if (!v) return; return run(() => avApi('addChecklistItem', jid, 'Custom', v), () => avJob(jid)); }
+      case 'signOff': avSignOff(); return;
+      case 'offerPlan': return run(async () => { const r = await avApi('offerMaintenance', jid, $('avPlan').value); toast(r.note || 'Offer drafted'); }, () => avJob(jid));
+      case 'buildQuote': return run(async () => { await avApi('requestQuoteBuild', jid); toast('Requested — the Quote Builder checks hourly. Make sure your Granola note starts with ' + jid); }, () => avJob(jid));
+      case 'quote': avQuoteEditor(b.dataset.q, b.dataset.rev); return;
+      case 'qeAdd': { const s = AV.boot.settings || {}, t = b.dataset.t; AV.QE.lines.push({ tier: 'Standard', lineType: t, description: t === 'Travel' ? 'Travel time' : '', qty: 1, unitCost: t === 'Materials' ? '' : s['Rate Standard'], markup: t === 'Materials' ? '' : 0 }); avQeRender(); return; }
+      case 'qeDel': AV.QE.lines.splice(+b.dataset.i, 1); avQeRender(); return;
+      case 'sendQuote': return run(async () => { const r = await avApi('sendQuote', b.dataset.q, b.dataset.rev); toast((r.note || 'Sent.') + (r.followUp ? ' First follow-up ' + avDate(r.followUp, false) : '')); }, () => avJob(jid));
+      case 'approveQuote': avApproveQuote(b.dataset.q, b.dataset.rev); return;
+      case 'declineQuote': return run(async () => { await avApi('setQuoteStatus', b.dataset.q, b.dataset.rev, 'Declined'); toast('Marked declined'); }, () => avJob(jid));
+      case 'recordPay': avRecordPay(id); return;
+      case 'addPay': avAddPay(); return;
+      case 'newCO': avNewCO(); return;
+      case 'sendCO': return run(async () => { const r = await avApi('sendChangeOrder', id); toast(r.emailed ? 'Change order emailed' : 'PDF saved (no client email)'); }, () => avJob(jid));
+      case 'approveCO': avApproveCO(id); return;
+      case 'materials': avMaterials(); return;
+      case 'addClient': avAddClient(); return;
+      case 'addSub': avAddSub(id || ''); return;
+      case 'makeForm': return run(async () => { await avApi('createLeadForm'); toast('Lead form ready'); }, () => avAdmin());
+      case 'runDaily': return run(async () => { const r = await avApi('runDailyNow'); toast(r && r.log && r.log.length ? r.log.join(' · ') : 'Nothing due today'); });
+    }
+  }
+  $('avSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) avGo(b.dataset.v); });
+  $('av').addEventListener('click', (e) => { const b = e.target.closest('[data-av]'); if (b && !b.disabled) avAction(b); });
+  $('av').addEventListener('change', async (e) => {
+    const t = e.target;
+    if (t.dataset.avck) { const f = {}; f[t.dataset.avck] = t.checked; try { await avApi('setChecklist', Number(t.dataset.row), f); } catch (er) { t.checked = !t.checked; avErr(er); return; } avJob(AV.job.job['Job ID']); return; }
+    if (t.dataset.avlib) { try { await avApi('setLibraryItem', Number(t.dataset.avlib), t.checked); AV.boot = await avApi('bootstrap'); t.closest('.task').classList.toggle('av-off', !t.checked); } catch (er) { t.checked = !t.checked; avErr(er); } }
+  });
+  $('sheet').addEventListener('click', (e) => { if (!$('avSheet')) return; const b = e.target.closest('[data-av]'); if (b && !b.disabled) avAction(b); });
+  $('sheet').addEventListener('submit', async (e) => {
+    if (e.target.id !== 'avForm') return;
+    e.preventDefault(); const f = e.target, btn = f.querySelector('button[type=submit]'); if (!AV.form) return;
+    if (btn) { btn.disabled = true; btn.dataset.l = btn.textContent; btn.innerHTML = '<span class="spin"></span>'; }
+    try { await AV.form(f); }
+    catch (er) { if (handleAuthError(er)) return; if ($('avErr')) $('avErr').textContent = er.message || 'Something went wrong'; if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = btn.dataset.l; } }
+  });
+  $('sheet').addEventListener('input', (e) => {
+    if (!$('avSheet') || !AV.QE) return; const t = e.target, k = t.dataset.qe; if (!k) return;
+    const l = AV.QE.lines[+t.dataset.i]; if (!l) return; l[k] = t.value;
+    if (k === 'lineType') avQeRender(); else avQeTotals();
+  });
+  $('sheet').addEventListener('change', (e) => {
+    if (!$('avSheet')) return; const t = e.target;
+    if (t.id === 'avQeTiers' && AV.QE) { AV.QE.tiersOn = t.checked; $('avQeHelp').hidden = !t.checked; avQeRender(); }
+  });
+
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
   // Band list: tdTasks -> {tasks:[]}, fields id, title, details, assignee, assignees[], due, status, priority, area, canEdit, mine
@@ -4175,11 +4719,11 @@
   // ---------- wire up ----------
   $('loginBtn').onclick = doLogin;
   $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : loadHome());
+  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : tab === 'av' ? loadAV() : loadHome());
   $('menuBtn').onclick = () => { if (confirm('Sign out on this phone?')) signOut(); };
   $('openFull').onclick = () => { window.open(API_URL + '?k=' + encodeURIComponent(session.key), '_blank'); };
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => goTab(b.dataset.tab); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : loadHome()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : tab === 'av' ? loadAV() : loadHome()); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
