@@ -166,6 +166,15 @@
     <div class="stale" id="mailStale"></div>
   </section>
 
+  <!-- CALENDAR -->
+  <section id="cal" hidden>
+    <div class="hi">Band calendar</div>
+    <div class="row" style="margin:8px 0 4px"><button class="btn ghost small" id="addBlackout">+ Blackout dates</button><button class="btn ghost small" id="addEvent">+ Event</button></div>
+    <div id="calErr" class="err"></div>
+    <div id="calList"></div>
+    <div class="stale" id="calStale"></div>
+  </section>
+
   <!-- TASKS -->
   <section id="tasks" hidden>
     <div class="hi">Tasks</div>
@@ -187,6 +196,7 @@
   <button data-tab="home" class="on"><span class="ic">⌂</span>Home</button>
   <button data-tab="gigs" id="gigsTabBtn" hidden><span class="ic">$</span><span>Gigs<span class="dot" id="gigDot" hidden></span></span></button>
   <button data-tab="mail"><span class="ic">✉</span><span>Mail<span class="dot" id="mailDot" hidden></span></span></button>
+  <button data-tab="cal"><span class="ic">▦</span><span>Calendar<span class="dot" id="calDot" hidden></span></span></button>
   <button data-tab="tasks"><span class="ic">✓</span><span>Tasks<span class="dot" id="taskDot" hidden></span></span></button>
 </nav>
 
@@ -266,12 +276,13 @@
     $('tasks').hidden = !(signed && tab === 'tasks');
     $('gigs').hidden = !(signed && tab === 'gigs');
     $('mail').hidden = !(signed && tab === 'mail');
+    $('cal').hidden = !(signed && tab === 'cal');
     $('addTask').hidden = !(signed && tab === 'tasks' && canAdd());
     $('addGig').hidden = !(signed && tab === 'gigs' && isAdmin());
     $('gigsTabBtn').hidden = !(signed && isAdmin());
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
-  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); }
+  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -290,8 +301,8 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); session = null; mailData = null; tasksData = null; gigsData = null;
-    $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
     if (/no longer valid/i.test(e.message)) { signOut(); $('loginErr').textContent = 'Your key was changed or turned off. Sign in again.'; return true; }
@@ -678,6 +689,155 @@
     mailSrc = b.dataset.src; $('mailSource').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); renderMail();
   });
 
+  // ================= BAND CALENDAR =================
+  // tdCalendar -> { events:[{id,type,title,date,endDate,start,end,start24,end24,allDay,location,details}],
+  //   blackouts:[{id,member,start,end,note,mine}], requests:[...], today }
+  // tdSaveEvent(e{id?,title,date,start,end,location,details})  tdDeleteEvent(id,title)
+  // tdAddBlackout(b{member,start,end,note})  tdRemoveBlackout(id)  tdDecideRequest(id,approve,note) [admin]  tdCancelRequest(id)
+  // tdBoot().can -> per-member permissions (blackouts, cal_request, cal_direct, ...)
+  let calData = null;
+
+  async function loadCal() {
+    $('calErr').textContent = '';
+    if (calData) renderCal(); else $('calList').innerHTML = '<div class="empty">Loading…</div>';
+    try {
+      const r = await batch([{ fn: 'tdCalendar' }, { fn: 'tdBoot' }]);
+      if (!r[0].ok) throw new Error(r[0].error);
+      const boot = r[1].ok ? r[1].data : {};
+      calData = { cal: r[0].data, can: boot.can || {}, members: (boot.members || []).map((m) => m.name) };
+      store.set('sg_app_cal_v1', { who: session.name, data: calData });
+      $('calStale').textContent = 'Updated just now';
+      renderCal();
+    } catch (e) {
+      if (handleAuthError(e)) return;
+      $('calErr').textContent = navigator.onLine === false ? 'You’re offline.' : e.message;
+    }
+  }
+  const canDo = (perm) => isAdmin() || !!(calData && calData.can && calData.can[perm]);
+  const canEditCal = () => canDo('cal_direct') || canDo('cal_request');
+
+  function renderCal() {
+    const c = (calData && calData.cal) || {};
+    const today = startOfToday();
+    const reqs = c.requests || [];
+    $('calDot').hidden = !(isAdmin() && reqs.length); $('calDot').textContent = reqs.length;
+    $('addEvent').hidden = !canEditCal();
+    $('addBlackout').hidden = !canDo('blackouts');
+    let h = '';
+    if (reqs.length) {
+      h += card(isAdmin() ? 'Requests waiting on you' : 'Your requests', reqs.length, reqs.map((q) => {
+        const title = q.title || q.summary || (q.event && q.event.title) || 'Calendar change';
+        const qd = q.date || (q.event && q.event.date); const meta = [q.member || q.by || q.requestedBy, q.action || q.kind, qd ? (dayLabel(toDate(qd)) || qd) : ''].filter(Boolean).join(' · ');
+        return '<div class="task"><div class="li-main"><div class="t">' + esc(title) + '</div><div class="m">' + esc(meta) + '</div>' +
+          (q.note ? '<div class="m">' + esc(q.note) + '</div>' : '') +
+          '<div class="row" style="margin-top:8px">' + (isAdmin()
+            ? '<button class="btn small" data-req="approve" data-id="' + esc(q.id) + '">Approve</button><button class="btn ghost small" data-req="decline" data-id="' + esc(q.id) + '">Decline</button>'
+            : (q.mine !== false ? '<button class="btn ghost small" data-req="cancel" data-id="' + esc(q.id) + '">Cancel request</button>' : '')) +
+          '</div></div></div>';
+      }).join(''));
+    }
+    const evs = (c.events || []).filter((e) => { const end = toDate(e.endDate) || toDate(e.date); return end && end >= today; })
+      .sort((a, b) => (toDate(a.date) || 0) - (toDate(b.date) || 0) || String(a.start24 || '').localeCompare(String(b.start24 || '')));
+    if (evs.length) {
+      const byMonth = {};
+      evs.forEach((e) => { const d = toDate(e.date); const k = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); (byMonth[k] = byMonth[k] || []).push(e); });
+      Object.keys(byMonth).forEach((m) => {
+        h += card(m, byMonth[m].length, byMonth[m].map((e) => {
+          const d = toDate(e.date);
+          const when = dayLabel(d) + (e.endDate && e.endDate !== e.date ? ' – ' + dayLabel(toDate(e.endDate)) : '') + (e.allDay ? '' : (e.start ? ' · ' + e.start + (e.end ? '–' + e.end : '') : ''));
+          return '<div class="task" data-ev="' + esc(e.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(e.title) + '</div>' +
+            '<div class="m">' + (e.type ? '<span class="badge st">' + esc(e.type) + '</span>' : '') + '<span>' + esc(when) + '</span>' + (e.location ? '<span>' + esc(e.location) + '</span>' : '') + '</div></div></div>';
+        }).join(''));
+      });
+    } else h += '<div class="card"><div class="empty">Nothing on the band calendar yet.</div></div>';
+    const bos = (c.blackouts || []).filter((b) => { const end = toDate(b.end) || toDate(b.start); return end && end >= today; })
+      .sort((a, b) => (toDate(a.start) || 0) - (toDate(b.start) || 0));
+    h += card('Blackout dates', bos.length, bos.length ? bos.map((b) => {
+      const range = dayLabel(toDate(b.start)) + (b.end && b.end !== b.start ? ' – ' + dayLabel(toDate(b.end)) : '');
+      const canRemove = isAdmin() || b.mine;
+      return '<div class="task"><div class="li-main"><div class="t">' + esc(b.member || '') + '</div><div class="m"><span>' + esc(range) + '</span>' + (b.note ? '<span>' + esc(b.note) + '</span>' : '') + '</div></div>' +
+        (canRemove ? '<button class="icon-btn" data-bo="' + esc(b.id) + '" aria-label="Remove blackout">✕</button>' : '') + '</div>';
+    }).join('') : '<div class="empty">No blackout dates.</div>');
+    $('calList').innerHTML = h;
+  }
+
+  function eventForm(e) {
+    const isNew = !e;
+    e = e || {};
+    openSheet('<h3>' + (isNew ? 'New band event' : esc(e.title)) + '</h3>' +
+      (!isNew && e.type ? '<div class="note">' + esc(e.type) + '</div>' : '') +
+      '<label class="f">Name</label><input type="text" id="eTitle" value="' + esc(e.title || '') + '">' +
+      '<label class="f">Date</label><input type="date" id="eDate" value="' + esc(e.date ? ymd(toDate(e.date)) : '') + '">' +
+      '<div class="row"><div style="flex:1"><label class="f">Start (optional)</label><input type="time" id="eStart" value="' + esc(e.start24 || '') + '"></div>' +
+      '<div style="flex:1"><label class="f">End</label><input type="time" id="eEnd" value="' + esc(e.end24 || '') + '"></div></div>' +
+      '<label class="f">Location</label><input type="text" id="eLoc" value="' + esc(e.location || '') + '">' +
+      '<label class="f">Details</label><textarea id="eDet">' + esc(e.details || '') + '</textarea>' +
+      (!isAdmin() && !canDo('cal_direct') ? '<p class="note">Your changes go to Garrett as a request before they hit the calendar.</p>' : '') +
+      '<div class="err" id="eErr"></div>' +
+      (canEditCal() ? '<div class="row">' + (!isNew ? '<button class="btn ghost" id="eDel">Delete</button>' : '') + '<button class="btn" id="eSave">' + (isNew ? 'Add event' : 'Save') + '</button></div>' : '') +
+      '<button class="btn ghost" id="eClose" style="margin-top:10px">Close</button>');
+    $('eClose').onclick = closeSheet;
+    if (!canEditCal()) { document.querySelectorAll('#sheet input,#sheet textarea').forEach((x) => { x.readOnly = true; }); return; }
+    $('eSave').onclick = async () => {
+      const v = { title: $('eTitle').value.trim(), date: $('eDate').value, start: $('eStart').value, end: $('eEnd').value, location: $('eLoc').value.trim(), details: $('eDet').value.trim() };
+      if (!isNew) v.id = e.id;
+      if (!v.title || !v.date) { $('eErr').textContent = 'Give the event a name and date.'; return; }
+      const b = $('eSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try {
+        const res = await call('tdSaveEvent', [v]);
+        closeSheet();
+        toast(res && (res.request || res.pending) ? 'Sent to Garrett for approval' : (isNew ? 'Event added' : 'Event saved'));
+        loadCal();
+      } catch (er) { if (handleAuthError(er)) return; $('eErr').textContent = er.message; b.disabled = false; b.textContent = isNew ? 'Add event' : 'Save'; }
+    };
+    if ($('eDel')) $('eDel').onclick = async () => {
+      if (!confirm('Delete “' + e.title + '” from the band calendar?')) return;
+      try { const res = await call('tdDeleteEvent', [e.id, e.title]); closeSheet(); toast(res && (res.request || res.pending) ? 'Delete request sent to Garrett' : 'Event deleted'); loadCal(); }
+      catch (er) { if (handleAuthError(er)) return; $('eErr').textContent = er.message; }
+    };
+  }
+
+  function blackoutForm() {
+    const members = (calData && calData.members) || [];
+    openSheet('<h3>Blackout dates</h3><p class="sub">Days you can’t play or rehearse.</p>' +
+      (isAdmin() && members.length ? '<label class="f">Who</label><select id="bWho">' + members.map((m) => '<option' + (m === session.name ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select>' : '') +
+      '<div class="row"><div style="flex:1"><label class="f">From</label><input type="date" id="bStart"></div><div style="flex:1"><label class="f">To (optional)</label><input type="date" id="bEnd"></div></div>' +
+      '<label class="f">Note (optional)</label><input type="text" id="bNote" placeholder="e.g. Work">' +
+      '<div class="err" id="bErr"></div><div class="row"><button class="btn ghost" id="bCancel">Cancel</button><button class="btn" id="bSave">Add</button></div>');
+    $('bCancel').onclick = closeSheet;
+    $('bSave').onclick = async () => {
+      const start = $('bStart').value, end = $('bEnd').value || start;
+      if (!start) { $('bErr').textContent = 'Pick a start date.'; return; }
+      if (end < start) { $('bErr').textContent = 'The end date is before the start date.'; return; }
+      const btn = $('bSave'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
+      try { await call('tdAddBlackout', [{ member: $('bWho') ? $('bWho').value : session.name, start, end, note: $('bNote').value.trim() }]); closeSheet(); toast('Blackout added'); loadCal(); }
+      catch (er) { if (handleAuthError(er)) return; $('bErr').textContent = er.message; btn.disabled = false; btn.textContent = 'Add'; }
+    };
+  }
+
+  $('calList').addEventListener('click', async (e) => {
+    const ev = e.target.closest('[data-ev]');
+    if (ev) { const x = ((calData && calData.cal.events) || []).find((y) => y.id === ev.dataset.ev); if (x) eventForm(x); return; }
+    const bo = e.target.closest('[data-bo]');
+    if (bo) {
+      if (!confirm('Remove this blackout?')) return;
+      try { await call('tdRemoveBlackout', [bo.dataset.bo]); toast('Blackout removed'); loadCal(); }
+      catch (er) { if (handleAuthError(er)) return; toast(er.message); }
+      return;
+    }
+    const rq = e.target.closest('[data-req]');
+    if (rq) {
+      const id = rq.dataset.id, act = rq.dataset.req;
+      try {
+        if (act === 'cancel') await call('tdCancelRequest', [id]);
+        else { const note = act === 'decline' ? (prompt('Reason (optional, shared with the member):') || '') : ''; await call('tdDecideRequest', [id, act === 'approve', note]); }
+        toast(act === 'approve' ? 'Approved' : act === 'decline' ? 'Declined' : 'Request cancelled'); loadCal();
+      } catch (er) { if (handleAuthError(er)) return; toast(er.message); }
+    }
+  });
+  $('addEvent').onclick = () => eventForm(null);
+  $('addBlackout').onclick = blackoutForm;
+
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
   // Band list: tdTasks -> {tasks:[]}, fields id, title, details, assignee, assignees[], due, status, priority, area, canEdit, mine
@@ -949,11 +1109,11 @@
   // ---------- wire up ----------
   $('loginBtn').onclick = doLogin;
   $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : loadHome());
+  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : loadHome());
   $('menuBtn').onclick = () => { if (confirm('Sign out on this phone?')) signOut(); };
   $('openFull').onclick = () => { window.open(API_URL + '?k=' + encodeURIComponent(session.key), '_blank'); };
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => goTab(b.dataset.tab); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : loadHome()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : loadHome()); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
