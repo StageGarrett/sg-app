@@ -51,7 +51,7 @@
   .btn:disabled{opacity:.6}
   .row{display:flex;gap:10px;align-items:center}
   .icon-btn{background:transparent;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 10px;cursor:pointer}
-  input[type=text],input[type=password],input[type=date],select,textarea{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
+  input[type=text],input[type=password],input[type=date],input[type=email],input[type=time],select,textarea{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
     background:#0d0d0f;color:var(--text);margin:6px 0 10px}
   textarea{min-height:70px;resize:vertical}
   label.f{font-size:13px;color:var(--muted)}
@@ -153,6 +153,19 @@
     <div class="stale" id="gigsStale"></div>
   </section>
 
+  <!-- MAIL -->
+  <section id="mail" hidden>
+    <div class="hi">Mail</div>
+    <div class="sub">Drafts waiting to go out. Nothing sends until you tap Send twice.</div>
+    <div class="seg" id="mailSource" hidden>
+      <button data-src="td" class="on">Twisted Dragon</button>
+      <button data-src="sg">Stage Garrett</button>
+    </div>
+    <div id="mailErr" class="err"></div>
+    <div id="mailList"></div>
+    <div class="stale" id="mailStale"></div>
+  </section>
+
   <!-- TASKS -->
   <section id="tasks" hidden>
     <div class="hi">Tasks</div>
@@ -173,6 +186,7 @@
 <nav class="tabs" id="tabs" hidden>
   <button data-tab="home" class="on"><span class="ic">⌂</span>Home</button>
   <button data-tab="gigs" id="gigsTabBtn" hidden><span class="ic">$</span><span>Gigs<span class="dot" id="gigDot" hidden></span></span></button>
+  <button data-tab="mail"><span class="ic">✉</span><span>Mail<span class="dot" id="mailDot" hidden></span></span></button>
   <button data-tab="tasks"><span class="ic">✓</span><span>Tasks<span class="dot" id="taskDot" hidden></span></span></button>
 </nav>
 
@@ -187,6 +201,7 @@
   const CACHE = 'sg_app_cache_v1';
   const TCACHE = 'sg_app_tasks_v1';
   const GCACHE = 'sg_app_gigs_v1';
+  const MCACHE = 'sg_app_mail_v1';
   const $ = (id) => document.getElementById(id);
 
   // ---------- storage (wrapped: storage can be unavailable) ----------
@@ -250,12 +265,13 @@
     $('home').hidden = !(signed && tab === 'home');
     $('tasks').hidden = !(signed && tab === 'tasks');
     $('gigs').hidden = !(signed && tab === 'gigs');
+    $('mail').hidden = !(signed && tab === 'mail');
     $('addTask').hidden = !(signed && tab === 'tasks' && canAdd());
     $('addGig').hidden = !(signed && tab === 'gigs' && isAdmin());
     $('gigsTabBtn').hidden = !(signed && isAdmin());
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
-  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); }
+  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -274,8 +290,8 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); session = null; tasksData = null; gigsData = null;
-    $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); session = null; mailData = null; tasksData = null; gigsData = null;
+    $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
     if (/no longer valid/i.test(e.message)) { signOut(); $('loginErr').textContent = 'Your key was changed or turned off. Sign in again.'; return true; }
@@ -295,6 +311,10 @@
     if (tc && tc.who === session.name) { tasksData = tc.data; updateTaskDot(); }
     const gc = store.get(GCACHE);
     if (isAdmin() && gc && gc.who === session.name) { gigsData = gc.data; updateGigDot(); }
+    const mc = store.get(MCACHE);
+    if (mc && mc.who === session.name) { mailData = mc.data; updateMailDot(); }
+    $('mailSource').hidden = !isAdmin();
+    loadMail(true);
     loadHome();
   }
 
@@ -571,6 +591,93 @@
   $('gigChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; gigFilter = c.dataset.f; renderGigs(); });
   $('addGig').onclick = openAddGig;
 
+  // ================= MAIL =================
+  // tdMail -> { sg:[], td:[{id, box, from, to, cc, bcc, subject, note (Claude's note, never sent), body, status, lead,
+  //   queueNote, date, editable, link, touch}], errors:[] }
+  // tdMailSave(m{id,to,cc,bcc,subject,body,note})  tdMailSend(m{id,to,cc,bcc,subject,body})  tdMailDiscard(id)
+  // Members only get Twisted Dragon drafts (server enforces it).
+  let mailData = null;
+  let mailSrc = 'td';
+
+  async function loadMail(quiet) {
+    if (!quiet) { $('mailErr').textContent = ''; if (mailData) renderMail(); else $('mailList').innerHTML = '<div class="empty">Loading…</div>'; }
+    try {
+      const d = await call('tdMail');
+      mailData = { sg: d.sg || [], td: d.td || [], errors: d.errors || [] };
+      store.set(MCACHE, { who: session.name, data: mailData });
+      updateMailDot();
+      if (!quiet || tab === 'mail') { renderMail(); $('mailStale').textContent = 'Updated just now'; }
+      if (mailData.errors.length && !quiet) $('mailErr').textContent = mailData.errors.join('; ');
+    } catch (e) {
+      if (handleAuthError(e)) return;
+      if (!quiet) $('mailErr').textContent = navigator.onLine === false ? 'You’re offline. Showing the last saved drafts.' : e.message;
+    }
+  }
+  const drafts = () => (mailData && mailData[mailSrc]) || [];
+  function updateMailDot() {
+    const n = mailData ? mailData.td.length + (isAdmin() ? mailData.sg.length : 0) : 0;
+    $('mailDot').hidden = !n; $('mailDot').textContent = n;
+  }
+
+  function renderMail() {
+    const list = drafts().slice().sort((a, b) => (toDate(a.date) || 0) - (toDate(b.date) || 0));
+    const label = mailSrc === 'td' ? 'Twisted Dragon drafts' : 'Stage Garrett drafts';
+    $('mailList').innerHTML = card(label, list.length, list.length ? list.map((m) =>
+      '<div class="task" data-mail="' + esc(m.id) + '" style="cursor:pointer"><div class="li-main">' +
+      '<div class="t">' + esc(m.subject || '(no subject)') + '</div>' +
+      '<div class="m">' + (m.touch ? '<span class="badge st">' + esc(m.touch) + '</span>' : '') +
+      '<span>' + esc(m.to || 'No recipient yet') + '</span>' + (m.date ? '<span>' + esc(dayLabel(toDate(m.date)) || m.date) + '</span>' : '') + '</div>' +
+      (m.note ? '<div class="m" style="margin-top:4px">' + esc(String(m.note).slice(0, 110)) + (String(m.note).length > 110 ? '…' : '') + '</div>' : '') +
+      '</div></div>').join('') : '<div class="empty">No drafts waiting. 🎉</div>');
+  }
+
+  function openMail(id) {
+    const m = drafts().find((x) => x.id === id); if (!m) return;
+    const ro = m.editable === false;
+    const field = (lbl, idn, val, type) => '<label class="f">' + lbl + '</label><input type="' + (type || 'text') + '" id="' + idn + '" value="' + esc(val || '') + '"' + (ro ? ' readonly' : '') + ' autocapitalize="off">';
+    openSheet('<h3>' + esc(m.subject || 'Draft') + '</h3>' +
+      (m.note ? '<div class="tip" style="margin-top:6px"><b>Claude’s note</b> (never sent)<br>' + esc(m.note) + '</div>' : '') +
+      '<div class="note">From ' + esc(m.from || (mailSrc === 'td' ? 'twisteddragonband@gmail.com' : 'garrett@twisteddragon.rocks')) + (m.lead ? ' · ' + esc(m.lead) : '') + '</div>' +
+      field('To', 'mTo', m.to, 'email') + field('Cc', 'mCc', m.cc, 'email') +
+      (m.bcc ? field('Bcc', 'mBcc', m.bcc, 'email') : '') +
+      field('Subject', 'mSubj', m.subject) +
+      '<label class="f">Message</label><textarea id="mBody" style="min-height:220px"' + (ro ? ' readonly' : '') + '>' + esc(m.body || '') + '</textarea>' +
+      (ro ? '<p class="note">This draft can only be changed in Gmail.' + (m.link ? ' <a href="' + esc(m.link) + '" target="_blank" rel="noopener" style="color:var(--amber)">Open in Gmail</a>' : '') + '</p>' : '') +
+      '<div class="err" id="mErr"></div>' +
+      (ro ? '' : '<div class="row"><button class="btn ghost" id="mDiscard">Discard</button><button class="btn ghost" id="mSave">Save</button><button class="btn" id="mSend">Send</button></div>') +
+      '<button class="btn ghost" id="mClose" style="margin-top:10px">Close</button>');
+    $('mClose').onclick = closeSheet;
+    if (ro) return;
+    const read = () => ({ id: m.id, to: $('mTo').value.trim(), cc: $('mCc').value.trim(), bcc: $('mBcc') ? $('mBcc').value.trim() : (m.bcc || ''),
+      subject: $('mSubj').value.trim(), body: $('mBody').value });
+    $('mSave').onclick = async () => {
+      const b = $('mSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try { await call('tdMailSave', [Object.assign(read(), { note: m.note || '' })]); closeSheet(); toast('Draft saved'); loadMail(); }
+      catch (e) { if (handleAuthError(e)) return; $('mErr').textContent = e.message; b.disabled = false; b.textContent = 'Save'; }
+    };
+    let armed = null;
+    $('mSend').onclick = async () => {
+      const b = $('mSend'), v = read();
+      if (!v.to) { $('mErr').textContent = 'Add a recipient first.'; return; }
+      if (!armed) { b.textContent = 'Tap again to send'; armed = setTimeout(() => { armed = null; b.textContent = 'Send'; }, 4000); return; }
+      clearTimeout(armed); armed = null; b.disabled = true; b.innerHTML = '<span class="spin"></span> Sending…';
+      try { await call('tdMailSend', [v]); closeSheet(); toast('Sent to ' + v.to); loadMail(); }
+      catch (e) { if (handleAuthError(e)) return; $('mErr').textContent = e.message; b.disabled = false; b.textContent = 'Send'; }
+    };
+    $('mDiscard').onclick = async () => {
+      if (!confirm('Discard this draft? It won’t be sent.')) return;
+      const b = $('mDiscard'); b.disabled = true;
+      try { await call('tdMailDiscard', [m.id]); closeSheet(); toast('Draft discarded'); loadMail(); }
+      catch (e) { if (handleAuthError(e)) return; $('mErr').textContent = e.message; b.disabled = false; }
+    };
+  }
+
+  $('mailList').addEventListener('click', (e) => { const r = e.target.closest('[data-mail]'); if (r) openMail(r.dataset.mail); });
+  $('mailSource').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    mailSrc = b.dataset.src; $('mailSource').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); renderMail();
+  });
+
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
   // Band list: tdTasks -> {tasks:[]}, fields id, title, details, assignee, assignees[], due, status, priority, area, canEdit, mine
@@ -842,11 +949,11 @@
   // ---------- wire up ----------
   $('loginBtn').onclick = doLogin;
   $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : loadHome());
+  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : loadHome());
   $('menuBtn').onclick = () => { if (confirm('Sign out on this phone?')) signOut(); };
   $('openFull').onclick = () => { window.open(API_URL + '?k=' + encodeURIComponent(session.key), '_blank'); };
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => goTab(b.dataset.tab); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : loadHome()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : loadHome()); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
