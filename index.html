@@ -353,7 +353,7 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
     $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
@@ -396,6 +396,7 @@
         data = { kind: 'member', boot: r[0].ok ? r[0].data : null, shows: r[1].ok ? r[1].data : null, errors: r.filter((x) => !x.ok).map((x) => x.error) };
       }
       renderHome(data);
+      if (isAdmin()) w9Load();
       store.set(CACHE, { who: session.name, at: Date.now(), data });
       $('stale').textContent = 'Updated just now';
       if (data.errors.length) $('homeErr').textContent = 'Some sections didn’t load: ' + data.errors.join('; ');
@@ -405,7 +406,7 @@
     }
   }
 
-  function renderHome(d) { $('content').innerHTML = d.kind === 'admin' ? renderAdmin(d) : renderMember(d); }
+  function renderHome(d) { $('content').innerHTML = d.kind === 'admin' ? renderAdmin(d) : renderMember(d); if (d.kind === 'admin') w9Card(); }
   $('content').addEventListener('click', (e) => { const c = e.target.closest('[data-go]'); if (c) goTab(c.dataset.go); });
 
   function renderAdmin(d) {
@@ -430,6 +431,7 @@
     h += '<div class="card"><h2>Upcoming gigs</h2>' + (upcoming.length ? '<ul class="list">' + upcoming.map((g) =>
       li(g.title || g.client, dayLabel(toDate(g.date)) + (g.start ? ' · ' + g.start : '') + (g.location ? ' · ' + g.location : ''),
         g.pay ? money(g.pay) : '', '')).join('') + '</ul>' : '<div class="empty">No upcoming gigs.</div>') + '</div>';
+    h += '<div id="w9Card"></div>';
     return h;
   }
 
@@ -1621,6 +1623,227 @@
   $('pipeChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; leadFilter = c.dataset.f; renderLeads(); });
   $('pipeSearch').addEventListener('input', (e) => { leadQuery = e.target.value; renderLeads(); });
   $('pipeList').addEventListener('click', (e) => { const r = e.target.closest('[data-lead]'); if (r) openLead(r.dataset.lead); });
+
+  // ================= W-9 PORTAL (admin only, Home card) =================
+  // w9Status -> {profile{W9_NAME,W9_BIZ,W9_CLASS,W9_LLC_CODE,W9_OTHER,W9_PAYEE_CODE,W9_FATCA_CODE,W9_ADDR,W9_CSZ,W9_TIN_TYPE,tinLast4}, hasSig, hasForm,
+  //   revInfo{rev,months,checked,warn}, missing[], ready, recent[{at,client,email,ref,delivery,file,rev}], from}
+  // w9SaveProfile(o{...keys, tin, rev})  w9MarkChecked()  w9RefreshForm()  w9SaveSignature(dataUrl)  w9Clients() -> [names]
+  // w9GetFill() -> {form(b64), sig(b64), profile(+W9_TIN), rev, today}   w9Send({client,email,ref,delivery:'link'|'attachment',pdf(b64),nonce,force}) -> {warn,lastAt,lastClient} | {ok,url,name,via,recent}
+  // The taxpayer ID is only held in memory while the PDF is built. Nothing W-9 related is stored on the phone.
+  const W9 = { st: null, loading: false, err: '', libs: null, pdf: null, nonce: '', sending: false };
+  const W9_P = 'topmostSubform[0].Page1[0].';
+  const W9_FIELDS = {
+    name: W9_P + 'f1_01[0]', biz: W9_P + 'f1_02[0]',
+    cls: { indiv: W9_P + 'Boxes3a-b_ReadOrder[0].c1_1[0]', ccorp: W9_P + 'Boxes3a-b_ReadOrder[0].c1_1[1]', scorp: W9_P + 'Boxes3a-b_ReadOrder[0].c1_1[2]',
+      partnership: W9_P + 'Boxes3a-b_ReadOrder[0].c1_1[3]', trust: W9_P + 'Boxes3a-b_ReadOrder[0].c1_1[4]', llc: W9_P + 'Boxes3a-b_ReadOrder[0].c1_1[5]', other: W9_P + 'Boxes3a-b_ReadOrder[0].c1_1[6]' },
+    llcCode: W9_P + 'Boxes3a-b_ReadOrder[0].f1_03[0]', otherText: W9_P + 'Boxes3a-b_ReadOrder[0].f1_04[0]',
+    payee: W9_P + 'f1_05[0]', fatca: W9_P + 'f1_06[0]', addr: W9_P + 'Address_ReadOrder[0].f1_07[0]', csz: W9_P + 'Address_ReadOrder[0].f1_08[0]',
+    ssn: [W9_P + 'f1_11[0]', W9_P + 'f1_12[0]', W9_P + 'f1_13[0]'], ein: [W9_P + 'f1_14[0]', W9_P + 'f1_15[0]']
+  };
+  const W9_SIGN = { x: 128, y: 192, w: 240, h: 20 }, W9_DATE = { x: 408, y: 196, size: 10 };
+  const W9_CLASSES = [['indiv', 'Individual/sole proprietor — single-member LLC (disregarded)'], ['llc', 'LLC taxed as C, S or P'], ['scorp', 'S corporation'],
+    ['ccorp', 'C corporation'], ['partnership', 'Partnership'], ['trust', 'Trust/estate'], ['other', 'Other']];
+  const w9EmailOk = (s) => /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i.test(String(s || '').trim());
+  const w9Date = (iso) => { const d = new Date(iso); return isNaN(d) ? String(iso || '') : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
+  const w9B64ToBytes = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+  function w9BytesToB64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+
+  async function w9Load() {
+    if (W9.loading) return; W9.loading = true; W9.err = '';
+    try { const st = await call('w9Status'); if (st && st.revInfo && st.profile) W9.st = st; else W9.err = 'The W-9 portal didn’t answer as expected.'; } catch (e) { if (handleAuthError(e)) return; W9.err = e.message; }
+    W9.loading = false; w9Card();
+  }
+  function w9Card() {
+    const host = $('w9Card'); if (!host) return;
+    if (!W9.st) { host.innerHTML = '<div class="card"><h2>Send W-9</h2>' + (W9.err ? '<div class="err">' + esc(W9.err) + '</div>' : '<div class="empty">Loading…</div>') + '</div>'; if (!W9.st && !W9.err) w9Load(); return; }
+    const s = W9.st;
+    host.innerHTML = '<div class="card"><h2><span>Send W-9</span><span style="text-transform:none;letter-spacing:0">' + esc(s.revInfo.rev || 'Revision not set') + '</span></h2>' +
+      (s.revInfo.warn ? '<div class="tip">Check irs.gov for a newer W-9 (this one is ' + (s.revInfo.months != null ? s.revInfo.months + ' months old' : 'undated') + '). Mark it checked in Setup.</div>' : '') +
+      (s.ready ? '' : '<div class="tip">Setup needed: ' + esc(s.missing.join(', ')) + '.</div>') +
+      '<div class="row"><button class="btn" id="w9SendBtn"' + (s.ready ? '' : ' disabled') + '>Send W-9</button><button class="btn ghost" id="w9SetupBtn">Setup</button></div>' +
+      '<div class="note" style="margin:12px 0 2px">Last sent</div>' +
+      (s.recent.length ? '<ul class="list">' + s.recent.map((r) => '<li><div class="li-main"><div class="li-title">' + esc(r.client + (r.ref ? ' · ' + r.ref : '')) + '</div><div class="li-meta">' +
+        esc(w9Date(r.at) + ' · ' + r.email + ' · ' + r.delivery) + '</div></div>' + (r.file ? '<div class="li-right"><a style="color:var(--blue)" href="' + esc(r.file) + '" target="_blank" rel="noopener">PDF</a></div>' : '') + '</li>').join('') + '</ul>'
+        : '<div class="empty">None yet.</div>') + '</div>';
+    $('w9SendBtn').onclick = w9Open; $('w9SetupBtn').onclick = w9Setup;
+  }
+
+  async function w9Libs() {
+    if (W9.libs) return W9.libs;
+    if (typeof PDFLib === 'undefined') await new Promise((res, rej) => { const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js'; s.onload = res; s.onerror = () => rej(new Error('Couldn’t load the PDF tools. Check your connection.')); document.head.appendChild(s); });
+    const pdfjs = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+    W9.libs = { L: window.PDFLib, pdfjs };
+    return W9.libs;
+  }
+
+  // ----- setup -----
+  function w9Setup() {
+    const s = W9.st, p = s.profile;
+    const opt = (v, l, sel) => '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(l) + '</option>';
+    openSheet('<div id="w9Sheet"><h3>W-9 setup</h3><p class="note">Saved privately in the dashboard’s Script Properties. The taxpayer ID never goes to a sheet, log, email or this phone’s storage.</p>' +
+      '<label class="f">Line 1 – Name (owner’s name for a single-member LLC)</label><input type="text" id="w9Name" autocomplete="off" value="' + esc(p.W9_NAME) + '">' +
+      '<label class="f">Line 2 – Business name</label><input type="text" id="w9Biz" autocomplete="off" value="' + esc(p.W9_BIZ || 'Stage Garrett LLC') + '">' +
+      '<label class="f">Line 3a – Tax classification</label><select id="w9Class">' + W9_CLASSES.map((c) => opt(c[0], c[1], p.W9_CLASS || 'indiv')).join('') + '</select>' +
+      '<div id="w9LlcW"><label class="f">LLC taxed as</label><select id="w9Llc">' + ['C', 'S', 'P'].map((x) => opt(x, x, p.W9_LLC_CODE)).join('') + '</select></div>' +
+      '<div id="w9OtherW"><label class="f">Other (describe)</label><input type="text" id="w9Other" autocomplete="off" value="' + esc(p.W9_OTHER) + '"></div>' +
+      '<div class="row"><div style="flex:1"><label class="f">Exempt payee code</label><input type="text" id="w9Payee" autocomplete="off" value="' + esc(p.W9_PAYEE_CODE) + '"></div>' +
+      '<div style="flex:1"><label class="f">FATCA code</label><input type="text" id="w9Fatca" autocomplete="off" value="' + esc(p.W9_FATCA_CODE) + '"></div></div>' +
+      '<label class="f">Line 5 – Address</label><input type="text" id="w9Addr" autocomplete="off" value="' + esc(p.W9_ADDR) + '">' +
+      '<label class="f">Line 6 – City, state, ZIP</label><input type="text" id="w9Csz" autocomplete="off" value="' + esc(p.W9_CSZ) + '">' +
+      '<div class="row"><div style="flex:1"><label class="f">ID type</label><select id="w9TinType">' + ['SSN', 'EIN'].map((x) => opt(x, x, p.W9_TIN_TYPE || 'SSN')).join('') + '</select></div>' +
+      '<div style="flex:2"><label class="f">Taxpayer ID' + (p.tinLast4 ? ' (saved: ends in ' + esc(p.tinLast4) + ')' : '') + '</label><input type="password" id="w9Tin" inputmode="numeric" autocomplete="new-password" placeholder="' + (p.tinLast4 ? 'Leave blank to keep' : '9 digits') + '"></div></div>' +
+      '<label class="f">Form revision</label><input type="text" id="w9Rev" autocomplete="off" value="' + esc(s.revInfo.rev) + '">' +
+      '<div class="row"><button class="btn ghost small" data-w9="check">I checked irs.gov – still current</button><button class="btn ghost small" data-w9="refresh">Re-download from irs.gov</button></div>' +
+      (s.revInfo.checked ? '<div class="note" style="margin-top:6px">Last checked ' + esc(w9Date(s.revInfo.checked)) + '</div>' : '') +
+      '<div class="err" id="w9Err"></div><button class="btn" data-w9="save" style="margin-top:10px">Save details</button>' +
+      '<h3 style="margin-top:22px">Signature ' + (s.hasSig ? '<span class="note">(saved — draw again to replace)</span>' : '') + '</h3>' +
+      '<canvas id="w9Sig" style="width:100%;height:150px;background:#fff;border-radius:10px;touch-action:none;display:block"></canvas>' +
+      '<div class="row" style="margin-top:10px"><button class="btn ghost" data-w9="sigClear">Clear</button><button class="btn" data-w9="sigSave">Save signature</button></div>' +
+      '<button class="btn ghost" data-w9="close" style="margin-top:10px">Done</button></div>');
+    const cls = () => { const v = $('w9Class').value; $('w9LlcW').hidden = v !== 'llc'; $('w9OtherW').hidden = v !== 'other'; };
+    $('w9Class').onchange = cls; cls(); w9SigInit();
+  }
+  let w9SigDirty = false;
+  function w9SigInit() {
+    const c = $('w9Sig'); const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    const g = c.getContext('2d'); g.scale(dpr, dpr); g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0b1a4a';
+    let down = false, lx = 0, ly = 0; w9SigDirty = false;
+    const pt = (e) => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    c.onpointerdown = (e) => { down = true; try { c.setPointerCapture(e.pointerId); } catch (x) {} [lx, ly] = pt(e); g.beginPath(); g.arc(lx, ly, 1.2, 0, 7); g.fillStyle = g.strokeStyle; g.fill(); w9SigDirty = true; };
+    c.onpointermove = (e) => { if (!down) return; const [x, y] = pt(e); g.beginPath(); g.moveTo(lx, ly); g.lineTo(x, y); g.stroke(); lx = x; ly = y; };
+    c.onpointerup = c.onpointercancel = () => { down = false; };
+  }
+  function w9SigPng() {
+    const c = $('w9Sig'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 <= x0 || y1 <= y0) return '';
+    const pad = 6, o = document.createElement('canvas'); o.width = x1 - x0 + pad * 2; o.height = y1 - y0 + pad * 2;
+    o.getContext('2d').drawImage(c, x0 - pad, y0 - pad, o.width, o.height, 0, 0, o.width, o.height);
+    return o.toDataURL('image/png');
+  }
+
+  // ----- send -----
+  async function w9Open() {
+    W9.pdf = null; W9.sending = false;
+    W9.nonce = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    openSheet('<div id="w9Sheet"><h3>Send W-9</h3>' +
+      '<label class="f">Client</label><input type="text" id="w9Client" list="w9ClientList" autocomplete="off" placeholder="Pick or type a client"><datalist id="w9ClientList"></datalist>' +
+      '<label class="f">Client email</label><input type="email" id="w9Email" inputmode="email" autocomplete="off" placeholder="name@company.com">' +
+      '<label class="f">Reference (optional)</label><input type="text" id="w9Ref" autocomplete="off" placeholder="e.g. invoice, event or PO">' +
+      '<div class="seg" id="w9Del"><button data-d="link" class="on">Private link</button><button data-d="attachment">Attachment</button></div>' +
+      '<div class="note" id="w9DelNote">Saves to Drive, shares view-only with this email (they sign in with it to open), and emails the link.</div>' +
+      '<div class="note" style="margin-top:12px">Preview</div><div id="w9Prev" style="background:#fff;border-radius:8px;overflow:hidden;margin:8px 0;min-height:60px"><div class="empty" style="color:#555;padding:12px">Building your W-9…</div></div>' +
+      '<div class="err" id="w9Err" style="white-space:pre-wrap"></div><div id="w9Warn"></div>' +
+      '<div class="row"><button class="btn" id="w9Go" disabled>Send</button><a class="btn ghost" id="w9OpenPdf" hidden target="_blank" style="text-decoration:none">Open PDF</a></div>' +
+      '<button class="btn ghost" data-w9="cancel" style="margin-top:10px">Cancel</button>' +
+      '<div class="note" style="margin-top:8px">From ' + esc(W9.st.from) + '. Nothing is sent until you press Send.</div></div>');
+    $('w9Client').oninput = w9Gate; $('w9Email').oninput = w9Gate;
+    $('w9Go').onclick = () => w9Send(false);
+    call('w9Clients').then((list) => { const dl = $('w9ClientList'); if (dl) dl.innerHTML = (list || []).map((c) => '<option value="' + esc(c) + '">').join(''); }).catch(() => {});
+    try { await w9Build(); } catch (e) { if (handleAuthError(e)) return; if ($('w9Err')) { $('w9Err').textContent = e.message || String(e); $('w9Prev').innerHTML = '<div class="empty" style="color:#555;padding:12px">No preview</div>'; } }
+    w9Gate();
+  }
+  const w9Delivery = () => { const b = document.querySelector('#w9Del button.on'); return b ? b.dataset.d : 'link'; };
+  function w9Gate() { const b = $('w9Go'); if (!b) return; b.disabled = W9.sending || !W9.pdf || !w9EmailOk($('w9Email').value) || !$('w9Client').value.trim(); }
+
+  async function w9Build() {
+    const [{ L, pdfjs }, fill] = await Promise.all([w9Libs(), call('w9GetFill')]);
+    const doc = await L.PDFDocument.load(w9B64ToBytes(fill.form));
+    const form = doc.getForm();
+    const have = new Set(form.getFields().map((f) => f.getName()));
+    const want = [W9_FIELDS.name, W9_FIELDS.biz, W9_FIELDS.llcCode, W9_FIELDS.otherText, W9_FIELDS.payee, W9_FIELDS.fatca, W9_FIELDS.addr, W9_FIELDS.csz]
+      .concat(Object.values(W9_FIELDS.cls), W9_FIELDS.ssn, W9_FIELDS.ein);
+    if (want.some((n) => !have.has(n))) throw new Error('This W-9 (' + (fill.rev || 'unknown revision') + ') has different fields than the portal expects, so it wasn’t filled. Ask Claude to update the field map.');
+    const p = fill.profile, tx = (n, v) => form.getTextField(n).setText(String(v || ''));
+    tx(W9_FIELDS.name, p.W9_NAME); tx(W9_FIELDS.biz, p.W9_BIZ);
+    const cls = p.W9_CLASS || 'indiv'; form.getCheckBox(W9_FIELDS.cls[cls] || W9_FIELDS.cls.indiv).check();
+    if (cls === 'llc') tx(W9_FIELDS.llcCode, (p.W9_LLC_CODE || '').slice(0, 1));
+    if (cls === 'other') tx(W9_FIELDS.otherText, p.W9_OTHER);
+    tx(W9_FIELDS.payee, p.W9_PAYEE_CODE); tx(W9_FIELDS.fatca, p.W9_FATCA_CODE); tx(W9_FIELDS.addr, p.W9_ADDR); tx(W9_FIELDS.csz, p.W9_CSZ);
+    const t = String(p.W9_TIN || '');
+    if (p.W9_TIN_TYPE === 'EIN') { tx(W9_FIELDS.ein[0], t.slice(0, 2)); tx(W9_FIELDS.ein[1], t.slice(2)); }
+    else { tx(W9_FIELDS.ssn[0], t.slice(0, 3)); tx(W9_FIELDS.ssn[1], t.slice(3, 5)); tx(W9_FIELDS.ssn[2], t.slice(5)); }
+    delete p.W9_TIN; fill.profile = null;
+    const page = doc.getPage(0);
+    const sig = await doc.embedPng(w9B64ToBytes(fill.sig)); fill.sig = null; fill.form = null;
+    const k = Math.min(W9_SIGN.w / sig.width, W9_SIGN.h / sig.height);
+    page.drawImage(sig, { x: W9_SIGN.x, y: W9_SIGN.y, width: sig.width * k, height: sig.height * k });
+    page.drawText(fill.today, { x: W9_DATE.x, y: W9_DATE.y, size: W9_DATE.size, font: await doc.embedFont(L.StandardFonts.Helvetica) });
+    form.flatten();
+    const bytes = await doc.save();
+    const box = $('w9Prev'); if (!box) return;   // sheet closed while building: drop it
+    const pd = await pdfjs.getDocument({ data: bytes.slice(0) }).promise;
+    const pg = await pd.getPage(1);
+    const vp0 = pg.getViewport({ scale: 1 }), scale = Math.min(3, (box.clientWidth || 360) * (window.devicePixelRatio || 1) / vp0.width);
+    const vp = pg.getViewport({ scale }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.style.width = '100%'; cv.style.display = 'block';
+    await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    if (!$('w9Prev')) return;
+    box.innerHTML = ''; box.appendChild(cv);
+    W9.pdf = bytes;
+    const a = $('w9OpenPdf'); if (a) { a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.hidden = false; }
+  }
+
+  async function w9Send(force) {
+    if (W9.sending || !W9.pdf) return;
+    const client = $('w9Client').value.trim(), email = $('w9Email').value.trim();
+    if (!client || !w9EmailOk(email)) { w9Gate(); return; }
+    W9.sending = true; w9Gate(); $('w9Err').textContent = ''; $('w9Warn').innerHTML = '';
+    const b = $('w9Go'); b.innerHTML = '<span class="spin"></span> Sending…';
+    try {
+      const r = await call('w9Send', [{ client, email, ref: $('w9Ref').value.trim(), delivery: w9Delivery(), pdf: w9BytesToB64(W9.pdf), nonce: W9.nonce, force: !!force }]);
+      if (r && r.warn) {
+        W9.sending = false; b.textContent = 'Send'; w9Gate();
+        $('w9Warn').innerHTML = '<div class="tip">' + esc(email) + ' already got a W-9 on ' + esc(w9Date(r.lastAt)) + ' (' + esc(r.lastClient) + '). Send another?' +
+          '<button class="btn" data-w9="force" style="margin-top:8px">Send anyway</button></div>';
+        return;
+      }
+      W9.st.recent = r.recent || W9.st.recent; W9.pdf = null; W9.sending = false;
+      openSheet('<div id="w9Sheet"><h3>W-9 sent</h3><p class="sub">Sent to ' + esc(email) + ' by ' + esc(String(r.via || '').toLowerCase()) + '. Saved as “' + esc(r.name) + '” in W-9s Sent and logged.</p>' +
+        '<div class="row"><a class="btn ghost" href="' + esc(r.url) + '" target="_blank" rel="noopener" style="text-decoration:none">Open in Drive</a><button class="btn" data-w9="close">Done</button></div></div>');
+      w9Card();
+    } catch (e) {
+      if (handleAuthError(e)) return;
+      W9.sending = false; b.textContent = 'Send'; w9Gate();
+      $('w9Err').textContent = 'Not sent: ' + e.message;
+    }
+  }
+
+  $('sheet').addEventListener('click', async (e) => {
+    if (!$('w9Sheet')) return;
+    const d = e.target.closest('#w9Del button');
+    if (d) { document.querySelectorAll('#w9Del button').forEach((x) => x.classList.toggle('on', x === d));
+      $('w9DelNote').textContent = d.dataset.d === 'link' ? 'Saves to Drive, shares view-only with this email (they sign in with it to open), and emails the link.' : 'Saves to Drive and emails the PDF as an attachment.'; return; }
+    const b = e.target.closest('[data-w9]'); if (!b) return;
+    const act = b.dataset.w9;
+    if (act === 'close' || act === 'cancel') { W9.pdf = null; closeSheet(); return; }
+    if (act === 'force') { w9Send(true); return; }
+    if (act === 'sigClear') { const c = $('w9Sig'); c.getContext('2d').clearRect(0, 0, c.width, c.height); w9SigDirty = false; return; }
+    const run = async (fn, msg) => {
+      $('w9Err').textContent = ''; b.disabled = true;
+      try { const st = await fn(); if (st && st.revInfo) W9.st = st; toast(msg); w9Setup(); w9Card(); }
+      catch (er) { if (handleAuthError(er)) return; $('w9Err').textContent = er.message; b.disabled = false; }
+    };
+    if (act === 'check') return run(() => call('w9MarkChecked'), 'Marked as checked');
+    if (act === 'refresh') return run(() => call('w9RefreshForm'), 'Downloaded the latest form');
+    if (act === 'sigSave') {
+      if (!w9SigDirty) { $('w9Err').textContent = 'Draw your signature first.'; return; }
+      const png = w9SigPng(); if (!png) { $('w9Err').textContent = 'Draw your signature first.'; return; }
+      return run(() => call('w9SaveSignature', [png]), 'Signature saved');
+    }
+    if (act === 'save') {
+      const tin = $('w9Tin').value.replace(/\D/g, '');
+      if (tin && tin.length !== 9) { $('w9Err').textContent = 'The taxpayer ID needs 9 digits.'; return; }
+      const o = { W9_NAME: $('w9Name').value, W9_BIZ: $('w9Biz').value, W9_CLASS: $('w9Class').value, W9_LLC_CODE: $('w9Llc').value, W9_OTHER: $('w9Other').value,
+        W9_PAYEE_CODE: $('w9Payee').value, W9_FATCA_CODE: $('w9Fatca').value, W9_ADDR: $('w9Addr').value, W9_CSZ: $('w9Csz').value, W9_TIN_TYPE: $('w9TinType').value,
+        rev: $('w9Rev').value, tin };
+      $('w9Tin').value = '';
+      return run(() => call('w9SaveProfile', [o]), 'W-9 details saved');
+    }
+  });
 
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
