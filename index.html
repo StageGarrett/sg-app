@@ -143,6 +143,16 @@
     <div style="margin-top:16px"><button class="btn ghost" id="openFull">Open full dashboard</button></div>
   </section>
 
+  <!-- GIGS -->
+  <section id="gigs" hidden>
+    <div class="hi">Gigs</div>
+    <div id="gigSummary"></div>
+    <div class="chips" id="gigChips"></div>
+    <div id="gigsErr" class="err"></div>
+    <div id="gigList"></div>
+    <div class="stale" id="gigsStale"></div>
+  </section>
+
   <!-- TASKS -->
   <section id="tasks" hidden>
     <div class="hi">Tasks</div>
@@ -158,9 +168,11 @@
 </div>
 
 <button class="fab" id="addTask" aria-label="Add task" hidden>+</button>
+<button class="fab" id="addGig" aria-label="Add gig" hidden>+</button>
 
 <nav class="tabs" id="tabs" hidden>
   <button data-tab="home" class="on"><span class="ic">⌂</span>Home</button>
+  <button data-tab="gigs" id="gigsTabBtn" hidden><span class="ic">$</span><span>Gigs<span class="dot" id="gigDot" hidden></span></span></button>
   <button data-tab="tasks"><span class="ic">✓</span><span>Tasks<span class="dot" id="taskDot" hidden></span></span></button>
 </nav>
 
@@ -174,6 +186,7 @@
   const STORE = 'sg_app_session_v1';
   const CACHE = 'sg_app_cache_v1';
   const TCACHE = 'sg_app_tasks_v1';
+  const GCACHE = 'sg_app_gigs_v1';
   const $ = (id) => document.getElementById(id);
 
   // ---------- storage (wrapped: storage can be unavailable) ----------
@@ -236,10 +249,13 @@
     $('tabs').hidden = !signed;
     $('home').hidden = !(signed && tab === 'home');
     $('tasks').hidden = !(signed && tab === 'tasks');
+    $('gigs').hidden = !(signed && tab === 'gigs');
     $('addTask').hidden = !(signed && tab === 'tasks' && canAdd());
+    $('addGig').hidden = !(signed && tab === 'gigs' && isAdmin());
+    $('gigsTabBtn').hidden = !(signed && isAdmin());
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
-  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); }
+  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -258,8 +274,8 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); session = null; tasksData = null;
-    $('content').innerHTML = ''; $('taskList').innerHTML = ''; tab = 'home'; show('login');
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); session = null; tasksData = null; gigsData = null;
+    $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
     if (/no longer valid/i.test(e.message)) { signOut(); $('loginErr').textContent = 'Your key was changed or turned off. Sign in again.'; return true; }
@@ -277,6 +293,8 @@
     if (cached && cached.who === session.name) { renderHome(cached.data); $('stale').textContent = 'Last updated ' + new Date(cached.at).toLocaleString(); }
     const tc = store.get(TCACHE);
     if (tc && tc.who === session.name) { tasksData = tc.data; updateTaskDot(); }
+    const gc = store.get(GCACHE);
+    if (isAdmin() && gc && gc.who === session.name) { gigsData = gc.data; updateGigDot(); }
     loadHome();
   }
 
@@ -303,6 +321,7 @@
   }
 
   function renderHome(d) { $('content').innerHTML = d.kind === 'admin' ? renderAdmin(d) : renderMember(d); }
+  $('content').addEventListener('click', (e) => { const c = e.target.closest('[data-go]'); if (c) goTab(c.dataset.go); });
 
   function renderAdmin(d) {
     let h = '';
@@ -317,7 +336,7 @@
     const owedGigs = gigs.filter((g) => (Number(g.owed) || 0) > 0 && (toDate(g.date) || today) <= today)
       .sort((a, b) => (toDate(a.date) || 0) - (toDate(b.date) || 0));
     const owedTotal = owedGigs.reduce((s, g) => s + (Number(g.owed) || 0), 0);
-    h += '<div class="card"><h2>Owed to you</h2><div class="big ' + (owedTotal ? 'warn' : '') + '">' + money(owedTotal) + '</div>' +
+    h += '<div class="card" data-go="gigs" style="cursor:pointer"><h2><span>Owed to you</span><span>Gigs ›</span></h2><div class="big ' + (owedTotal ? 'warn' : '') + '">' + money(owedTotal) + '</div>' +
       (owedGigs.length ? '<ul class="list" style="margin-top:8px">' + owedGigs.slice(0, 8).map((g) =>
         li(g.title || g.client, dayLabel(toDate(g.date)) + (g.client ? ' · ' + g.client : ''), money(g.owed), 'warn')).join('') + '</ul>'
         : '<div class="empty" style="margin-top:6px">Nothing outstanding.</div>') + '</div>';
@@ -355,6 +374,202 @@
   const stat = (v, l, cls) => '<div class="stat"><div class="v ' + cls + '">' + esc(v) + '</div><div class="l">' + esc(l) + '</div></div>';
   const li = (title, meta, right, cls) => '<li><div class="li-main"><div class="li-title">' + esc(title) + '</div><div class="li-meta">' + esc(meta) +
     '</div></div><div class="li-right ' + cls + '">' + esc(right) + '</div></li>';
+
+  // ================= GIGS (admin) =================
+  // getGigs -> { gigs:[{id, date, start, end, title, location, client, role, division, pay, hours, datePaid, paidDate,
+  //   paidAmount, invoice, notes, status ('Paid'|'Unpaid'|'Invoiced'|'Partial'), owed, payments }], roles:[], clients:[] }
+  // createGig(g{title,date,start(HH:mm),end,location,client,role,pay,notes,invite}) -> id   (default calendar, gkleitz invited)
+  // saveGig(g{id,client,role,division,pay,hours,notes,datePaid})   markGigPaid(id, {amount,date,category,method})
+  let gigsData = null;            // { gigs, roles, clients, divisions, methods, categories, divInfo, at }
+  let gigFilter = 'upcoming';     // upcoming | owed | paid | past
+
+  async function loadGigs() {
+    $('gigsErr').textContent = '';
+    if (gigsData) renderGigs(); else $('gigList').innerHTML = '<div class="empty">Loading…</div>';
+    try {
+      const r = await batch([{ fn: 'getGigs' }, { fn: 'getBootstrap' }]);
+      if (!r[0].ok) throw new Error(r[0].error);
+      const g = r[0].data, b = r[1].ok ? r[1].data : {};
+      gigsData = { gigs: g.gigs || [], roles: g.roles || [], clients: g.clients || [], divisions: b.divisions || [],
+        methods: b.methods || [], categories: b.categories || [], divInfo: b.divInfo || {}, at: Date.now() };
+      store.set(GCACHE, { who: session.name, data: gigsData });
+      $('gigsStale').textContent = 'Updated just now';
+      renderGigs(); updateGigDot();
+    } catch (e) {
+      if (handleAuthError(e)) return;
+      $('gigsErr').textContent = navigator.onLine === false ? 'You’re offline. Showing the last saved gigs.' : e.message;
+    }
+  }
+
+  const gigDate = (g) => toDate(g.date);
+  const t12 = (t) => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})$/); if (!m) return t || ''; let h = +m[1]; const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + m[2] + ' ' + ap; };
+  const isPast = (g) => { const d = gigDate(g); return d && d < startOfToday(); };
+  const isOwed = (g) => (Number(g.owed) || 0) > 0 && !(gigDate(g) > startOfToday());
+  function updateGigDot() {
+    const n = gigsData ? gigsData.gigs.filter(isOwed).length : 0;
+    $('gigDot').hidden = !n; $('gigDot').textContent = n;
+  }
+
+  function renderGigs() {
+    const gigs = (gigsData && gigsData.gigs) || [];
+    $('addGig').hidden = tab !== 'gigs';
+    // owed summary by client
+    const owed = gigs.filter(isOwed);
+    const total = owed.reduce((s, g) => s + (Number(g.owed) || 0), 0);
+    const byClient = {};
+    owed.forEach((g) => { const c = g.client || 'No client'; byClient[c] = byClient[c] || { n: 0, amt: 0 }; byClient[c].n++; byClient[c].amt += Number(g.owed) || 0; });
+    const rows = Object.keys(byClient).sort((a, b) => byClient[b].amt - byClient[a].amt)
+      .map((c) => li(c, byClient[c].n + ' gig' + (byClient[c].n === 1 ? '' : 's'), money(byClient[c].amt), 'warn')).join('');
+    $('gigSummary').innerHTML = '<div class="card"><h2><span>Who owes you</span><span>' + owed.length + ' gigs</span></h2>' +
+      '<div class="big ' + (total ? 'warn' : '') + '">' + money(total) + '</div>' +
+      (rows ? '<ul class="list" style="margin-top:8px">' + rows + '</ul>' : '<div class="empty" style="margin-top:6px">Everyone’s paid up.</div>') + '</div>';
+
+    const chips = [['upcoming', 'Upcoming'], ['owed', 'Owed'], ['paid', 'Paid'], ['past', 'All past']];
+    $('gigChips').innerHTML = chips.map(([k, l]) => '<button class="chip' + (k === gigFilter ? ' on' : '') + '" data-f="' + k + '">' + l + '</button>').join('');
+
+    let list;
+    if (gigFilter === 'upcoming') list = gigs.filter((g) => !isPast(g)).sort((a, b) => (gigDate(a) || 0) - (gigDate(b) || 0));
+    else if (gigFilter === 'owed') list = owed.slice().sort((a, b) => (gigDate(a) || 0) - (gigDate(b) || 0));
+    else if (gigFilter === 'paid') list = gigs.filter((g) => g.status === 'Paid').sort((a, b) => (gigDate(b) || 0) - (gigDate(a) || 0));
+    else list = gigs.filter(isPast).sort((a, b) => (gigDate(b) || 0) - (gigDate(a) || 0));
+    const label = chips.find((c) => c[0] === gigFilter)[1];
+    $('gigList').innerHTML = card(label, list.length, list.length ? list.map(gigRow).join('') : '<div class="empty">Nothing here.</div>');
+  }
+
+  function statusBadge(g) {
+    if (!isPast(g) && g.status !== 'Paid') return '';
+    const cls = g.status === 'Paid' ? 'st' : (isOwed(g) ? 'over' : '');
+    return g.status ? '<span class="badge ' + cls + '">' + esc(g.status) + '</span>' : '';
+  }
+  function gigRow(g) {
+    const d = gigDate(g);
+    const when = (d ? dayLabel(d) : g.date) + (g.start ? ' · ' + t12(g.start) : '');
+    const who = [g.client, g.role].filter(Boolean).join(' · ');
+    const right = isOwed(g) ? money(g.owed) + ' owed' : (g.pay ? money(g.pay) : '');
+    return '<div class="task" data-gig="' + esc(g.id) + '" style="cursor:pointer">' +
+      '<div class="li-main"><div class="t">' + esc(g.title || g.client || 'Gig') + '</div>' +
+      '<div class="m">' + statusBadge(g) + '<span>' + esc(when) + '</span>' + (who ? '<span>' + esc(who) + '</span>' : '') + '</div></div>' +
+      '<div class="li-right ' + (isOwed(g) ? 'warn' : '') + '" style="font-size:14px">' + esc(right) + '</div></div>';
+  }
+
+  const findGig = (id) => ((gigsData && gigsData.gigs) || []).find((g) => g.id === id);
+  const opt = (v, sel) => '<option' + (String(v) === String(sel) ? ' selected' : '') + '>' + esc(v) + '</option>';
+
+  function openGig(id) {
+    const g = findGig(id); if (!g) return;
+    const d = gigDate(g);
+    const pays = (g.payments || []).map((p) => esc([p.date, p.amount != null ? money(p.amount) : '', p.method].filter(Boolean).join(' · '))).filter(Boolean);
+    let h = '<h3>' + esc(g.title || 'Gig') + '</h3>' +
+      '<div class="sub">' + esc([d ? dayLabel(d) : g.date, [t12(g.start), t12(g.end)].filter(Boolean).join('–'), g.location].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="stats" style="margin:12px 0">' + stat(g.pay ? money(g.pay) : '—', 'Pay', '') + stat(g.status || '—', 'Status', g.status === 'Paid' ? 'pos' : (isOwed(g) ? 'warn' : '')) +
+      stat(isOwed(g) ? money(g.owed) : '$0', 'Owed', isOwed(g) ? 'warn' : '') + '</div>' +
+      (g.invoice ? '<div class="note">Invoice ' + esc(g.invoice) + '</div>' : '') +
+      (pays.length ? '<div class="note">Payments: ' + pays.join('; ') + '</div>' : '') +
+      '<div class="row" style="margin:12px 0">' +
+      (g.status !== 'Paid' ? '<button class="btn" id="gPay">Mark paid</button>' : '') +
+      '<button class="btn ghost" id="gEdit">Edit details</button></div>' +
+      '<div id="gForm"></div><div class="err" id="gErr"></div>' +
+      '<button class="btn ghost" id="gClose" style="margin-top:6px">Close</button>';
+    openSheet(h);
+    $('gClose').onclick = closeSheet;
+    if ($('gPay')) $('gPay').onclick = () => payForm(g);
+    $('gEdit').onclick = () => editForm(g);
+  }
+
+  function payForm(g) {
+    const gd = gigsData;
+    const incomeCats = gd.categories.filter((c) => /income/i.test(c.type || '')).map((c) => c.cat);
+    const cats = incomeCats.length ? incomeCats : gd.categories.map((c) => c.cat);
+    const defCat = (gd.divInfo[g.division] && gd.divInfo[g.division].incomeCat) || cats[0] || '';
+    const methods = gd.methods.length ? gd.methods : ['Business Venmo', 'Check', 'Cash', 'PayPal'];
+    const defMethod = methods.find((m) => /venmo/i.test(m) && /business/i.test(m)) || methods[0];
+    $('gForm').innerHTML =
+      '<div class="row"><div style="flex:1"><label class="f">Amount paid</label><input type="text" inputmode="decimal" id="pAmt" value="' + esc(Number(g.owed) || Number(g.pay) || '') + '"></div>' +
+      '<div style="flex:1"><label class="f">Date paid</label><input type="date" id="pDate" value="' + ymd(new Date()) + '"></div></div>' +
+      '<label class="f">Paid by</label><select id="pMethod">' + methods.map((m) => opt(m, defMethod)).join('') + '</select>' +
+      '<label class="f">Ledger category</label><select id="pCat">' + cats.map((c) => opt(c, defCat)).join('') + '</select>' +
+      '<p class="note">This posts the payment to the ledger, the same as “mark paid” on the dashboard.</p>' +
+      '<button class="btn" id="pSave">Save payment</button>';
+    $('pSave').onclick = async () => {
+      const amount = Number(String($('pAmt').value).replace(/[$,\s]/g, ''));
+      if (!amount || amount < 0) { $('gErr').textContent = 'Enter the amount you were paid.'; return; }
+      const btn = $('pSave'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Saving…';
+      try {
+        await call('markGigPaid', [g.id, { amount, date: $('pDate').value, method: $('pMethod').value, category: $('pCat').value }]);
+        closeSheet(); toast('Payment saved: ' + money(amount)); await loadGigs(); loadHome();
+      } catch (e) { if (handleAuthError(e)) return; $('gErr').textContent = e.message; btn.disabled = false; btn.textContent = 'Save payment'; }
+    };
+  }
+
+  function clientList() { return '<datalist id="clientList">' + ((gigsData && gigsData.clients) || []).map((c) => '<option value="' + esc(c) + '">').join('') + '</datalist>'; }
+  function roleSelect(sel) {
+    const roles = (gigsData && gigsData.roles) || [];
+    const all = sel && roles.indexOf(sel) < 0 ? [sel].concat(roles) : roles;
+    return '<select id="fRole"><option value=""></option>' + all.map((r) => opt(r, sel)).join('') + '</select>';
+  }
+
+  function editForm(g) {
+    const divs = (gigsData && gigsData.divisions) || [];
+    $('gForm').innerHTML = clientList() +
+      '<label class="f">Client</label><input type="text" id="fClient" list="clientList" value="' + esc(g.client || '') + '">' +
+      '<div class="row"><div style="flex:1"><label class="f">Role</label>' + roleSelect(g.role) + '</div>' +
+      '<div style="flex:1"><label class="f">Division</label><select id="fDiv">' + divs.map((d) => opt(d, g.division || 'SG Productions')).join('') + '</select></div></div>' +
+      '<div class="row"><div style="flex:1"><label class="f">Pay</label><input type="text" inputmode="decimal" id="fPay" value="' + esc(g.pay || '') + '"></div>' +
+      '<div style="flex:1"><label class="f">Hours</label><input type="text" inputmode="decimal" id="fHours" value="' + esc(g.hours || '') + '"></div></div>' +
+      '<label class="f">Notes</label><textarea id="fNotes">' + esc(g.notes || '') + '</textarea>' +
+      '<p class="note">Date and time come from the calendar event. Change those in Google Calendar.</p>' +
+      '<button class="btn" id="fSave">Save changes</button>';
+    $('fSave').onclick = async () => {
+      const btn = $('fSave'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Saving…';
+      try {
+        await call('saveGig', [{ id: g.id, client: $('fClient').value.trim(), role: $('fRole').value, division: $('fDiv').value,
+          pay: numOrBlank($('fPay').value), hours: numOrBlank($('fHours').value), notes: $('fNotes').value.trim(), datePaid: g.datePaid || '' }]);
+        closeSheet(); toast('Gig updated'); await loadGigs();
+      } catch (e) { if (handleAuthError(e)) return; $('gErr').textContent = e.message; btn.disabled = false; btn.textContent = 'Save changes'; }
+    };
+  }
+  const numOrBlank = (v) => { const n = Number(String(v || '').replace(/[$,\s]/g, '')); return v === '' || isNaN(n) ? '' : n; };
+
+  function openAddGig() {
+    const divs = (gigsData && gigsData.divisions) || [];
+    openSheet('<h3>New gig</h3>' + clientList() +
+      '<label class="f">Title</label><input type="text" id="nTitle" placeholder="e.g. LD @ Club Casa Blanca">' +
+      '<label class="f">Date</label><input type="date" id="nDate">' +
+      '<div class="row"><div style="flex:1"><label class="f">Start</label><input type="time" id="nStart" value="20:00"></div>' +
+      '<div style="flex:1"><label class="f">End</label><input type="time" id="nEnd" value="03:00"></div></div>' +
+      '<label class="f">Location</label><input type="text" id="nLoc">' +
+      '<label class="f">Client</label><input type="text" id="fClient" list="clientList">' +
+      '<div class="row"><div style="flex:1"><label class="f">Role</label>' + roleSelect('') + '</div>' +
+      '<div style="flex:1"><label class="f">Division</label><select id="fDiv">' + divs.map((d) => opt(d, 'SG Productions')).join('') + '</select></div></div>' +
+      '<div class="row"><div style="flex:1"><label class="f">Pay</label><input type="text" inputmode="decimal" id="fPay"></div>' +
+      '<div style="flex:1"><label class="f">Hours</label><input type="text" inputmode="decimal" id="fHours"></div></div>' +
+      '<label class="f">Notes</label><textarea id="fNotes"></textarea>' +
+      '<label class="row" style="gap:8px;margin:4px 0 12px;font-size:14px"><input type="checkbox" id="nInvite" checked style="width:auto"> Invite gkleitz@gmail.com (your daily calendar)</label>' +
+      '<div class="err" id="gErr"></div>' +
+      '<div class="row"><button class="btn ghost" id="nCancel">Cancel</button><button class="btn" id="nSave">Add gig</button></div>');
+    $('nCancel').onclick = closeSheet;
+    $('nSave').onclick = saveNewGig;
+  }
+
+  async function saveNewGig() {
+    const title = $('nTitle').value.trim(), date = $('nDate').value;
+    if (!title || !date) { $('gErr').textContent = 'A title and date are required.'; return; }
+    const btn = $('nSave'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Adding…';
+    const client = $('fClient').value.trim(), role = $('fRole').value, pay = numOrBlank($('fPay').value), notes = $('fNotes').value.trim();
+    try {
+      const id = await call('createGig', [{ title, date, start: $('nStart').value, end: $('nEnd').value, location: $('nLoc').value.trim(),
+        client, role, pay, notes, invite: $('nInvite').checked }]);
+      const hours = numOrBlank($('fHours').value), division = $('fDiv').value;
+      if (id && (hours !== '' || division)) {
+        try { await call('saveGig', [{ id, client, role, division, pay, hours, notes, datePaid: '' }]); } catch (e) { /* gig exists; details can be edited later */ }
+      }
+      closeSheet(); toast('Gig added to your calendar'); gigFilter = 'upcoming'; await loadGigs(); loadHome();
+    } catch (e) { if (handleAuthError(e)) return; $('gErr').textContent = e.message; btn.disabled = false; btn.textContent = 'Add gig'; }
+  }
+
+  $('gigList').addEventListener('click', (e) => { const r = e.target.closest('[data-gig]'); if (r) openGig(r.dataset.gig); });
+  $('gigChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; gigFilter = c.dataset.f; renderGigs(); });
+  $('addGig').onclick = openAddGig;
 
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
@@ -627,11 +842,11 @@
   // ---------- wire up ----------
   $('loginBtn').onclick = doLogin;
   $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : loadHome());
+  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : loadHome());
   $('menuBtn').onclick = () => { if (confirm('Sign out on this phone?')) signOut(); };
   $('openFull').onclick = () => { window.open(API_URL + '?k=' + encodeURIComponent(session.key), '_blank'); };
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => goTab(b.dataset.tab); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : loadHome()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : loadHome()); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
