@@ -229,6 +229,8 @@
     <div class="seg" id="mailSource" hidden>
       <button data-src="td" class="on">Twisted Dragon</button>
       <button data-src="sg">Stage Garrett</button>
+      <button data-src="all">All</button>
+      <button data-src="camp">Campaigns</button>
     </div>
     <div id="mailErr" class="err"></div>
     <div id="mailList"></div>
@@ -378,7 +380,7 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; relData = null; ctData = null; scanData = null; admData = null; remData = null; clItems = null; infoData = null; Object.keys(RV).forEach((k) => { delete RV[k]; clearTimeout(RVT[k]); }); session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; relData = null; ctData = null; campData = null; scanData = null; admData = null; remData = null; clItems = null; infoData = null; Object.keys(RV).forEach((k) => { delete RV[k]; clearTimeout(RVT[k]); }); session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
     $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
@@ -1014,31 +1016,38 @@
       if (!quiet) $('mailErr').textContent = navigator.onLine === false ? 'You’re offline. Showing the last saved drafts.' : e.message;
     }
   }
-  const drafts = () => (mailData && mailData[mailSrc]) || [];
+  const allDrafts = () => mailData ? (mailData.td || []).map((m) => Object.assign({ _box: 'td' }, m)).concat((mailData.sg || []).map((m) => Object.assign({ _box: 'sg' }, m))) : [];
+  const drafts = () => mailSrc === 'all' ? allDrafts() : ((mailData && mailData[mailSrc]) || []).map((m) => Object.assign({ _box: mailSrc }, m));
+  let mailTouch = 'all';
   function updateMailDot() {
     const n = mailData ? mailData.td.length + (isAdmin() ? mailData.sg.length : 0) : 0;
     $('mailDot').hidden = !n; $('mailDot').textContent = n;
   }
 
   function renderMail() {
-    const list = drafts().slice().sort((a, b) => (toDate(a.date) || 0) - (toDate(b.date) || 0));
-    const label = mailSrc === 'td' ? 'Twisted Dragon drafts' : 'Stage Garrett drafts';
-    $('mailList').innerHTML = card(label, list.length, list.length ? list.map((m) =>
-      '<div class="task" data-mail="' + esc(m.id) + '" style="cursor:pointer"><div class="li-main">' +
-      '<div class="t">' + esc(m.subject || '(no subject)') + '</div>' +
-      '<div class="m">' + (m.touch ? '<span class="badge st">' + esc(m.touch) + '</span>' : '') +
-      '<span>' + esc(m.to || 'No recipient yet') + '</span>' + (m.date ? '<span>' + esc(dayLabel(toDate(m.date)) || m.date) + '</span>' : '') + '</div>' +
-      (m.note ? '<div class="m" style="margin-top:4px">' + esc(String(m.note).slice(0, 110)) + (String(m.note).length > 110 ? '…' : '') + '</div>' : '') +
-      '</div></div>').join('') : '<div class="empty">No drafts waiting. 🎉</div>');
+    if (mailSrc === 'camp') { if (isAdmin()) { campRender(); return; } mailSrc = 'td'; }
+    const list = drafts().slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const tdList = list.filter((m) => m._box === 'td');
+    const tf = tdList.length ? mailTouch : 'all', tn = (g) => tdList.filter((m) => touchOf(m.touch)[3] === g).length;
+    const chips = tdList.length ? '<div class="chips">' + [['all', 'All', list.length], ['fresh', 'Fresh leads', tn('fresh')], ['retouch', 'Retouches', tn('retouch')], ['other', 'Other', tn('other')]].map(([k, l, n]) => '<button class="chip' + (tf === k ? ' on' : '') + '" data-touch="' + k + '">' + l + ' (' + n + ')</button>').join('') + '</div>' : '';
+    const shown = tf === 'all' ? list : tdList.filter((m) => touchOf(m.touch)[3] === tf);
+    const label = mailSrc === 'td' ? 'Twisted Dragon drafts' : mailSrc === 'sg' ? 'Stage Garrett drafts' : 'All drafts';
+    const when = (iso) => { const d = toDate(iso) || new Date(iso); if (!d || isNaN(d)) return ''; const n = new Date(); return d.toDateString() === n.toDateString() && /T|:/.test(String(iso)) ? d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+    $('mailList').innerHTML = chips + card(label, shown.length, shown.length ? shown.map((m) =>
+      '<div class="task" data-mail="' + esc(m.id) + '" style="cursor:pointer;display:block"><div class="row"><span style="color:#e0533d;font-weight:600">Draft</span><b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(m.to || '(no recipient)') + '</b><span class="note">' + esc(when(m.date)) + '</span></div>' +
+      '<div class="m">' + (m._box === 'td' ? touchPill(m.touch) : '') + '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b style="color:var(--text)">' + esc(m.subject || '(no subject)') + '</b> — ' + esc(String(m.body || '').replace(/\s+/g, ' ').slice(0, 110)) + '</span></div>' +
+      '<div class="m" style="font-size:11px">' + esc(m._box === 'td' ? 'Twisted Dragon' : 'Stage Garrett') + (m.status ? ' · ' + esc(m.status) : '') + (m.note ? ' · 📝 note' : '') + '</div></div>').join('') : '<div class="empty">No drafts waiting. 🤘</div>') +
+      '<p class="note">Twisted Dragon drafts come from the Draft Queue and send as twisteddragonband@gmail.com. Claude’s note is never sent.</p>';
   }
 
   function openMail(id) {
     const m = drafts().find((x) => x.id === id); if (!m) return;
+    const boxSrc = m._box;
     const ro = m.editable === false;
     const field = (lbl, idn, val, type) => '<label class="f">' + lbl + '</label><input type="' + (type || 'text') + '" id="' + idn + '" value="' + esc(val || '') + '"' + (ro ? ' readonly' : '') + ' autocapitalize="off">';
     openSheet('<h3>' + esc(m.subject || 'Draft') + '</h3>' +
       (m.note ? '<div class="tip" style="margin-top:6px"><b>Claude’s note</b> (never sent)<br>' + esc(m.note) + '</div>' : '') +
-      '<div class="note">From ' + esc(m.from || (mailSrc === 'td' ? 'twisteddragonband@gmail.com' : 'garrett@twisteddragon.rocks')) + (m.lead ? ' · ' + esc(m.lead) : '') + '</div>' +
+      '<div class="note">From ' + esc(m.from || (boxSrc === 'td' ? 'twisteddragonband@gmail.com' : 'garrett@twisteddragon.rocks')) + (m.lead ? ' · ' + esc(m.lead) : '') + '</div>' +
       field('To', 'mTo', m.to, 'email') + field('Cc', 'mCc', m.cc, 'email') +
       (m.bcc ? field('Bcc', 'mBcc', m.bcc, 'email') : '') +
       field('Subject', 'mSubj', m.subject) +
@@ -1073,7 +1082,7 @@
     };
   }
 
-  $('mailList').addEventListener('click', (e) => { const r = e.target.closest('[data-mail]'); if (r) openMail(r.dataset.mail); });
+  $('mailList').addEventListener('click', (e) => { if (mailSrc === 'camp') return; const t = e.target.closest('[data-touch]'); if (t) { mailTouch = t.dataset.touch; renderMail(); return; } const r = e.target.closest('[data-mail]'); if (r) openMail(r.dataset.mail); });
   $('mailSource').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     mailSrc = b.dataset.src; $('mailSource').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); renderMail();
@@ -3210,6 +3219,146 @@
     const p = e.target.closest('[data-mprod]'); if (p) { merchDetail(Number(p.dataset.mprod)); return; }
     const s = e.target.closest('[data-mshow]'); if (s) { showMerchSales(s.dataset.mshow); return; }
     const b = e.target.closest('[data-msync]'); if (b) { b.disabled = true; try { const r = await call('tdShopifySync'); toast('Shopify: ' + r.changed + ' updated, ' + r.added + ' new'); merchData = await call('tdMerch'); renderMerch(); } catch (er) { if (handleAuthError(er)) return; b.disabled = false; toast(er.message); } }
+  });
+
+  // ================= EMAIL CAMPAIGNS (Mail → Campaigns, Garrett only) — phase 8f =================
+  // campOverview -> {campaigns:[{id,name,status,types[],eligible,sent,replied,optedOut,bounced,queued,approved,sentToday,cap,errors,placeholders,unfilled[],subject,b1,b2,b3,bump,close}],
+  //   batch:[{id,cid,name,person,email,city,state,subject,body,status,touch,notes}], responses:[{id,cid,name,email,sentAt,status,outcome,thread}], types{vertical:count}, fills:[{key,value,campaigns[]}]}
+  // campCreate({name,types,copyFrom,cap}) -> {id}  campBuild(cid) -> {added,note}  campBuildAll() -> [{added}]  campTest(cid) -> {to}  campSetStatus(cid,status)  campApproveAll(cid) -> {approved}
+  // campSend(cid) / campSendAll() -> {sent,errors,left,paused}  campSaveFills(map) -> {refreshed,kept}  campClear(cid|'') -> {removed}  campReset(cid) -> {removed,added,note}  campSetRow(id,patch)  campSaveTemplate(cid,p) -> {refreshed,kept}
+  const CAMP_VERTICALS = ['Radio', 'Press', 'Label', 'Playlisting', 'Festival', 'Booking Agency', 'Management', 'Industry', 'Venue', 'Band', 'Design', 'Email List'];
+  let campData = null, campSelId = '', campView = 'batch', fillsOpen = null;
+  const TOUCH_ = { 'Fresh lead · 1/3': ['Fresh lead 1/3', '#2e9d5b', '#fff', 'fresh'], 'Retouch · 2/3': ['Retouch 2/3', '#e3a21a', '#1d1a12', 'retouch'], 'Retouch · 3/3': ['Retouch 3/3 · last', '#d9483b', '#fff', 'retouch'],
+    'Reply · in conversation': ['Reply', '#3b7fd9', '#fff', 'other'], 'Advance': ['Advance', '#8a5cd6', '#fff', 'other'], 'Other': ['Other', '#6f747c', '#fff', 'other'] };
+  const touchOf = (t) => TOUCH_[t] || ['Untagged', 'transparent', 'var(--muted)', 'other'];
+  const touchPill = (t) => { const x = touchOf(t); return '<span class="badge" style="background:' + x[1] + ';color:' + x[2] + ';border-color:' + (x[1] === 'transparent' ? 'var(--muted)' : 'transparent') + '">' + esc(x[0]) + '</span>'; };
+  async function campReload() {
+    try { campData = await call('campOverview'); } catch (e) { if (handleAuthError(e)) return; campData = campData || { campaigns: [], batch: [], responses: [], types: {}, fills: [] }; campData.err = e.message; }
+    if (mailSrc === 'camp') campRender();
+  }
+  const campSel = () => (campSelId && campData && campData.campaigns.some((c) => c.id === campSelId)) ? campSelId : '';
+  const campName = (id) => { const c = campData && campData.campaigns.find((x) => x.id === id); return c ? c.name : id; };
+  function campRender() {
+    const el = $('mailList');
+    if (!campData) { el.innerHTML = '<div class="card"><div class="empty">Loading campaigns…</div></div>'; campReload(); return; }
+    const C = campData, sel = campSel(), multi = C.campaigns.length > 1, fills = C.fills || [];
+    const nEmpty = fills.filter((f) => !String(f.value || '').trim()).length, fOpen = fillsOpen == null ? nEmpty > 0 : fillsOpen;
+    let h = (C.err ? '<div class="err">' + esc(C.err) + '</div>' : '') + '<div class="row" style="flex-wrap:wrap;margin:4px 0 8px"><button class="btn small" data-cp="new">New campaign</button>' + (multi ? '<button class="btn ghost small" data-cp="buildAll">Build all active</button>' : '') + '</div>';
+    if (fills.length) h += '<div class="card"><h2 data-cp="toggleFills" style="cursor:pointer"><span>Fill-ins</span><span style="text-transform:none;letter-spacing:0">' + (nEmpty ? '<b style="color:#d9483b">' + nEmpty + ' empty</b>' : 'all filled') + ' · ' + (fOpen ? 'hide' : 'edit') + '</span></h2>' +
+      (fOpen ? '<p class="note">Fill a [BRACKET] once and every template and queued email that uses it updates. Add a new one by typing [ANY NAME] in a template.</p>' + fills.map((f) => '<label class="f">[' + esc(f.key) + '] <span class="note">' + esc((f.campaigns || []).join(', ') || 'not in a template yet') + '</span></label><input type="text" class="cfIn" data-key="' + esc(f.key) + '" value="' + esc(f.value) + '" placeholder="Not filled yet" autocomplete="off">').join('') +
+        '<button class="btn small" data-cp="saveFills">Save fill-ins</button>' : '') + '</div>';
+    if (multi) h += '<div class="chips"><button class="chip' + (!sel ? ' on' : '') + '" data-cpsel="">All campaigns</button>' + C.campaigns.map((c) => '<button class="chip' + (sel === c.id ? ' on' : '') + '" data-cpsel="' + esc(c.id) + '">' + esc(c.name) + '</button>').join('') + '</div>';
+    const shown = sel ? C.campaigns.filter((c) => c.id === sel) : C.campaigns;
+    h += shown.map((c) => { const act = c.status === 'Active';
+      return '<div class="card"><div class="row"><b style="flex:1">' + esc(c.name) + '</b><span class="badge ' + (act ? 'ok' : '') + '">' + esc(c.status) + '</span></div>' +
+        '<div class="note">Targets: <b>' + esc((c.types || []).join(', ') || '—') + '</b></div>' +
+        '<div class="note">' + (c.eligible == null ? '' : esc(c.eligible) + ' not yet emailed · ') + c.sent + ' sent · ' + c.replied + ' replied · ' + c.optedOut + ' opted out · ' + c.bounced + ' bounced</div>' +
+        '<div class="note">Today: ' + c.queued + ' queued · ' + c.approved + ' approved · ' + c.sentToday + '/' + c.cap + ' sent' + (c.errors ? ' · <b style="color:#d9483b">' + c.errors + ' errors</b>' : '') + '</div>' +
+        (c.placeholders ? '<div class="note" style="color:#d9483b">Empty fill-ins: ' + esc((c.unfilled || []).map((b) => '[' + b + ']').join(', ')) + '. Fill them in above before sending.</div>' : '') +
+        '<div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="btn ghost small" data-cp="build" data-id="' + esc(c.id) + '">Build batch</button><button class="btn ghost small" data-cp="test" data-id="' + esc(c.id) + '">Send test to me</button>' +
+        '<button class="btn ghost small" data-cp="status" data-id="' + esc(c.id) + '" data-st="' + (act ? 'Paused' : 'Active') + '">' + (act ? 'Pause' : 'Resume') + '</button><button class="btn ghost small" data-cp="tpl" data-id="' + esc(c.id) + '">Edit template</button>' +
+        '<button class="btn ghost small" data-cp="reset" data-id="' + esc(c.id) + '">Reset batch</button></div></div>'; }).join('') || '<div class="card"><div class="empty">No campaigns yet. Tap New campaign.</div></div>';
+    const batch = C.batch.filter((r) => !sel || r.cid === sel), resp = C.responses.filter((r) => !sel || r.cid === sel), nAppr = batch.filter((r) => r.status === 'Approved').length;
+    h += '<div class="chips"><button class="chip' + (campView === 'batch' ? ' on' : '') + '" data-cpview="batch">Today’s batch (' + batch.length + ')</button><button class="chip' + (campView === 'resp' ? ' on' : '') + '" data-cpview="resp">Responses (' + resp.length + ')</button></div>';
+    if (campView === 'batch') {
+      if (batch.length) {
+        h += '<div class="row" style="flex-wrap:wrap;margin:0 0 8px"><button class="btn ghost small" data-cp="approveAll">Approve all' + (sel ? '' : ' (all campaigns)') + '</button><button class="btn small" data-cp="send">Send approved (' + nAppr + ')</button>' +
+          '<button class="btn ghost small" style="color:#d9483b" data-cp="clear">Clear batch' + (sel ? '' : ' (all campaigns)') + '</button><button class="btn ghost small" data-cp="refresh">Refresh</button></div>';
+        h += '<div class="card">' + batch.map((r) => '<div class="task" data-cprow="' + esc(r.id) + '" style="cursor:pointer;display:block"><div class="row"><b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(r.name) + '</b><span class="note">' + esc([r.city, r.state].filter(Boolean).join(', ')) + '</span></div>' +
+          '<div class="m">' + touchPill(r.touch) + '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b style="color:var(--text)">' + esc(r.subject) + '</b> – ' + esc(String(r.body || '').replace(/\s+/g, ' ').slice(0, 90)) + '</span></div>' +
+          '<div class="m">' + (r.status === 'Approved' ? '<b style="color:#2e9d5b">Approved</b>' : r.status === 'Error' ? '<b style="color:#d9483b">Error</b>' : '<span>Queued</span>') + '<span>' + esc(r.email) + '</span>' + (multi && !sel ? '<span>' + esc(campName(r.cid)) + '</span>' : '') + (r.notes ? '<span>' + esc(r.notes) + '</span>' : '') + '</div>' +
+          '<div class="row" style="margin-top:6px">' + (r.status !== 'Approved' ? '<button class="btn ghost small" data-cp="approve" data-id="' + esc(r.id) + '">Approve</button>' : '') + '<button class="btn ghost small" data-cp="skip" data-id="' + esc(r.id) + '">Skip</button></div></div>').join('') + '</div>';
+      } else h += '<div class="card"><div class="empty">Nothing queued. Tap Build batch, or wait for the 6 AM run.</div></div>';
+    } else {
+      const mailLink = (t) => 'https://mail.google.com/mail/u/?authuser=garrett@twisteddragon.rocks#all/' + encodeURIComponent(t);
+      h += resp.length ? '<div class="card">' + resp.map((r) => '<div class="task" style="display:block"><div class="row"><b style="flex:1">' + esc(r.name) + '</b><span class="note">' + esc(r.sentAt) + '</span></div>' +
+        '<div class="m"><span>' + esc(r.status) + '</span>' + (r.outcome ? '<b style="color:var(--text)">' + esc(r.outcome) + '</b>' : '') + '<span>' + esc(r.email) + '</span>' + (multi && !sel ? '<span>' + esc(campName(r.cid)) + '</span>' : '') + '</div>' +
+        '<div class="row" style="flex-wrap:wrap;margin-top:6px">' + (r.thread ? '<a class="btn ghost small" style="text-decoration:none" href="' + esc(mailLink(r.thread)) + '" target="_blank" rel="noopener">Open thread</a>' : '') +
+        ['Added', 'Wants files', 'Passed'].map((o) => '<button class="btn small' + (r.outcome === o ? '' : ' ghost') + '" data-cp="outcome" data-id="' + esc(r.id) + '" data-o="' + o + '">' + o + '</button>').join('') + '</div></div>').join('') + '</div>'
+        : '<div class="card"><div class="empty">No replies yet. Replies are checked every hour.</div></div>';
+    }
+    h += '<p class="note">Campaign emails send from garrett@twisteddragon.rocks, one personal email per contact, only when you tap Send approved. Each campaign has its own daily limit in Edit template.</p>';
+    el.innerHTML = h;
+  }
+  function vertPicker(picked) {
+    const counts = (campData && campData.types) || {}, all = CAMP_VERTICALS.concat(Object.keys(counts).filter((k) => CAMP_VERTICALS.indexOf(k) < 0));
+    return '<div class="chips" id="cvPick" style="flex-wrap:wrap">' + all.map((t) => '<button class="chip' + (picked.indexOf(t) > -1 ? ' on' : '') + '" data-vert="' + esc(t) + '">' + esc(t) + ' (' + (counts[t] || 0) + ')</button>').join('') + '</div>';
+  }
+  const vertPicked = () => [...document.querySelectorAll('#cvPick .chip.on')].map((i) => i.dataset.vert);
+  function campNew() {
+    openSheet('<div id="cpSheet"><h3>New campaign</h3><label class="f">Name</label><input type="text" id="cnName" placeholder="e.g. Album Press Push" autocomplete="off">' +
+      '<label class="f">Verticals (contacts with an email)</label>' + vertPicker([]) +
+      '<label class="f">Wording</label><select id="cnCopy"><option value="">Start from the vertical’s default</option>' + campData.campaigns.map((c) => '<option value="' + esc(c.id) + '">Copy wording from ' + esc(c.name) + '</option>').join('') + '</select>' +
+      '<label class="f">Daily limit</label><input type="text" inputmode="numeric" id="cnCap" value="40"><p class="note">New campaigns start Paused. Edit the template, send a test, then Resume.</p>' +
+      '<div class="err" id="cpErr"></div><div class="row"><button class="btn ghost" data-cp="close">Close</button><button class="btn" data-cp="create">Create</button></div></div>');
+  }
+  function campOpen(id) {
+    const r = campData.batch.find((x) => x.id === id); if (!r) return;
+    openSheet('<div id="cpSheet"><h3>' + esc(campName(r.cid)) + '</h3><p class="note">' + esc(r.touch || '') + '</p><div class="note">To: ' + esc(r.person ? r.person + ' – ' : '') + esc(r.name) + ' &lt;' + esc(r.email) + '&gt;</div>' +
+      '<label class="f">Subject</label><input type="text" id="cqSubj" value="' + esc(r.subject) + '" autocomplete="off"><label class="f">Message</label><textarea id="cqBody" style="min-height:260px">' + esc(r.body) + '</textarea>' +
+      (r.notes ? '<p class="note">' + esc(r.notes) + '</p>' : '') + '<p class="note">Saving here marks this email as edited by hand, so template changes won’t overwrite it. Reset batch still replaces it.</p>' +
+      '<div class="err" id="cpErr"></div><div class="row" style="flex-wrap:wrap"><button class="btn" data-cp="saveApprove" data-id="' + esc(id) + '">Save &amp; approve</button><button class="btn ghost" data-cp="saveRow" data-id="' + esc(id) + '">Save</button><button class="btn ghost" data-cp="skip" data-id="' + esc(id) + '">Skip</button></div>' +
+      '<button class="btn ghost" data-cp="close" style="margin-top:10px">Close</button></div>');
+  }
+  function campTemplate(cid) {
+    const c = campData.campaigns.find((x) => x.id === cid); if (!c) return;
+    const ta = (k, l, v) => '<label class="f">' + l + '</label><textarea id="ct_' + k + '" style="min-height:160px">' + esc(v || '') + '</textarea>';
+    openSheet('<div id="cpSheet"><h3>' + esc(c.name) + ': template</h3><p class="note">Merge tags: {{First Name}} {{Name}} {{Station}} {{Hook}} {{City}} {{State}}. {{Name}} and {{Station}} both fill in the contact’s name. Type [ALBUM NAME] (or any [BRACKET]) and set its value once under Fill-ins; an empty bracket blocks sending. Saving updates every unsent email in the queue (hand-edited ones are kept).</p>' +
+      '<label class="f">Name</label><input type="text" id="ct_name" value="' + esc(c.name) + '" autocomplete="off"><label class="f">Verticals</label>' + vertPicker(c.types || []) +
+      '<label class="f">Subject</label><input type="text" id="ct_subject" value="' + esc(c.subject) + '" autocomplete="off">' + ta('b1', 'Pitch (1/3)', c.b1) + ta('b2', 'Day ' + c.bump + ' bump (2/3)', c.b2) + ta('b3', 'Day ' + c.close + ' close (3/3)', c.b3) +
+      '<label class="f">Daily limit</label><input type="text" inputmode="numeric" id="ct_cap" value="' + esc(c.cap) + '">' +
+      '<div class="err" id="cpErr"></div><div class="row"><button class="btn ghost" data-cp="close">Close</button><button class="btn" data-cp="saveTpl" data-id="' + esc(cid) + '">Save</button></div></div>');
+  }
+  async function campAction(b) {
+    const act = b.dataset.cp, id = b.dataset.id, sel = campSel();
+    const err = (m) => { if ($('cpErr')) $('cpErr').textContent = m; else toast(m); };
+    const twice = (msg) => { if (b.dataset.armed === '1') return true; b.dataset.armed = '1'; const l = b.textContent; b.textContent = 'Tap again'; toast(msg); setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = l; } }, 4000); return false; };
+    try {
+      if (act === 'close') { closeSheet(); return; }
+      if (act === 'new') { campNew(); return; }
+      if (act === 'tpl') { campTemplate(id); return; }
+      if (act === 'toggleFills') { const fl = campData.fills || []; const nE = fl.filter((f) => !String(f.value || '').trim()).length; fillsOpen = !(fillsOpen == null ? nE > 0 : fillsOpen); campRender(); return; }
+      if (act === 'refresh') { b.disabled = true; await campReload(); return; }
+      b.disabled = true;
+      if (act === 'create') { const types = vertPicked(); if (!types.length) { b.disabled = false; return err('Pick at least one vertical.'); }
+        const r = await call('campCreate', [{ name: $('cnName').value, types, copyFrom: $('cnCopy').value, cap: $('cnCap').value }]); toast('Campaign created'); closeSheet(); campSelId = (r && r.id) || ''; campData = null; campReload(); return; }
+      if (act === 'build') { const r = await call('campBuild', [id]); toast(r.added ? r.added + ' emails queued' : (r.note || 'Nothing new to queue')); await campReload(); return; }
+      if (act === 'buildAll') { const r = await call('campBuildAll') || []; const n = r.reduce((s2, x) => s2 + (x.added || 0), 0); toast(r.length ? n + ' emails queued across ' + r.length + ' active campaign' + (r.length === 1 ? '' : 's') : 'No active campaigns'); await campReload(); return; }
+      if (act === 'test') { const r = await call('campTest', [id]); toast('Test sent to ' + ((r && r.to) || 'you')); b.disabled = false; return; }
+      if (act === 'status') { await call('campSetStatus', [id, b.dataset.st]); toast(b.dataset.st === 'Active' ? 'Campaign resumed' : 'Campaign paused'); await campReload(); return; }
+      if (act === 'approveAll') { const ids = sel ? [sel] : campData.campaigns.map((c) => c.id); let n = 0; for (const x of ids) { const r = await call('campApproveAll', [x]); n += (r && r.approved) || 0; } toast(n + ' approved'); await campReload(); return; }
+      if (act === 'send') {
+        const n = campData.batch.filter((r) => r.status === 'Approved' && (!sel || r.cid === sel)).length;
+        if (!n) { b.disabled = false; toast('Approve some emails first'); return; }
+        b.disabled = false; if (!twice('Tap Send again to send ' + n + ' email' + (n === 1 ? '' : 's'))) return; b.disabled = true;
+        const r = sel ? await call('campSend', [sel]) : await call('campSendAll');
+        toast(r.sent + ' sent' + (r.errors ? ', ' + r.errors + ' errors' : '') + (r.left ? ', ' + r.left + ' left for later' : '') + (r.paused ? ' · ' + r.paused + ' paused campaign' + (r.paused === 1 ? '' : 's') + ' skipped' : '')); await campReload(); return;
+      }
+      if (act === 'saveFills') { const map = {}; document.querySelectorAll('.cfIn').forEach((i) => { map[i.dataset.key] = i.value; }); const r = await call('campSaveFills', [map]); fillsOpen = false; await campReload(); toast('Fill-ins saved · ' + r.refreshed + ' queued email' + (r.refreshed === 1 ? '' : 's') + ' updated' + (r.kept ? ', ' + r.kept + ' hand-edited kept' : '')); return; }
+      if (act === 'clear') { const n = campData.batch.filter((r) => !sel || r.cid === sel).length; b.disabled = false; if (!n) { toast('Nothing to clear'); return; } if (!twice('Tap Clear batch again to remove ' + n + ' unsent email' + (n === 1 ? '' : 's'))) return; b.disabled = true;
+        const r = await call('campClear', [sel || '']); toast(r.removed + ' unsent email' + (r.removed === 1 ? '' : 's') + ' cleared'); await campReload(); return; }
+      if (act === 'reset') { b.disabled = false; if (!twice('Tap Reset again: clears unsent emails and rebuilds them from the template')) return; b.disabled = true; const r = await call('campReset', [id]); toast(r.removed + ' cleared, ' + r.added + ' rebuilt' + (r.note ? ' · ' + r.note : '')); await campReload(); return; }
+      if (act === 'approve') { await call('campSetRow', [id, { status: 'Approved' }]); await campReload(); return; }
+      if (act === 'skip') { const r = campData.batch.find((x) => x.id === id); if (r && r.touch === 'Fresh lead · 1/3') { b.disabled = false; if (!twice('Tap Skip again: this contact won’t be emailed in this campaign')) return; b.disabled = true; }
+        await call('campSetRow', [id, { status: 'Skipped' }]); closeSheet(); await campReload(); return; }
+      if (act === 'outcome') { await call('campSetRow', [id, { outcome: b.dataset.o }]); await campReload(); return; }
+      if (act === 'saveRow' || act === 'saveApprove') { const p = { subject: $('cqSubj').value, body: $('cqBody').value }; if (act === 'saveApprove') p.status = 'Approved'; await call('campSetRow', [id, p]); closeSheet(); toast('Saved'); await campReload(); return; }
+      if (act === 'saveTpl') { const types = vertPicked(); if (!types.length) { b.disabled = false; return err('Pick at least one vertical.'); }
+        const r = await call('campSaveTemplate', [id, { name: $('ct_name').value, types, subject: $('ct_subject').value, b1: $('ct_b1').value, b2: $('ct_b2').value, b3: $('ct_b3').value, cap: $('ct_cap').value }]);
+        closeSheet(); await campReload(); toast('Template saved · ' + r.refreshed + ' queued email' + (r.refreshed === 1 ? '' : 's') + ' updated' + (r.kept ? ', ' + r.kept + ' hand-edited kept' : '')); return; }
+    } catch (er) { if (handleAuthError(er)) return; b.disabled = false; err(er.message); }
+  }
+  $('mailList').addEventListener('click', (e) => {
+    if (mailSrc !== 'camp') return;
+    const s2 = e.target.closest('[data-cpsel]'); if (s2) { campSelId = s2.dataset.cpsel; campRender(); return; }
+    const v = e.target.closest('[data-cpview]'); if (v) { campView = v.dataset.cpview; campRender(); return; }
+    const b = e.target.closest('[data-cp]'); if (b) { e.stopPropagation(); campAction(b); return; }
+    const r = e.target.closest('[data-cprow]'); if (r) campOpen(r.dataset.cprow);
+  }, true);
+  $('sheet').addEventListener('click', (e) => {
+    if (!$('cpSheet')) return;
+    const v = e.target.closest('[data-vert]'); if (v) { v.classList.toggle('on'); return; }
+    const b = e.target.closest('[data-cp]'); if (b) campAction(b);
   });
 
   // ================= TASKS =================
