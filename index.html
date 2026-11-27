@@ -68,7 +68,7 @@
   /* tabs */
   nav.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(17,17,19,.96);border-top:1px solid var(--line);
     display:flex;justify-content:center;padding:6px 8px calc(6px + var(--safe-bot));backdrop-filter:blur(8px);z-index:5}
-  nav.tabs button{flex:1;max-width:180px;background:none;border:0;color:var(--muted);padding:8px 4px;font-size:12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+  nav.tabs button{flex:1;min-width:0;max-width:180px;background:none;border:0;color:var(--muted);padding:8px 1px;font-size:11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
   nav.tabs button .ic{font-size:20px;line-height:1}
   nav.tabs button.on{color:var(--text)}
   nav.tabs button .dot{background:var(--red);color:#fff;border-radius:9px;font-size:11px;padding:0 6px;margin-left:4px}
@@ -200,6 +200,18 @@
     </div>
   </section>
 
+  <!-- BAND: music, merch, content -->
+  <section id="band" hidden>
+    <div class="hi">Band</div>
+    <div class="seg" id="bandSeg">
+      <button data-v="music" class="on">Music</button>
+      <button data-v="merch">Merch</button>
+      <button data-v="content">Content</button>
+    </div>
+    <div id="bandErr" class="err"></div>
+    <div id="bandList"></div>
+  </section>
+
   <!-- MAIL -->
   <section id="mail" hidden>
     <div class="hi">Mail</div>
@@ -243,6 +255,7 @@
 <nav class="tabs" id="tabs" hidden>
   <button data-tab="home" class="on"><span class="ic">⌂</span>Home</button>
   <button data-tab="shows"><span class="ic">♪</span><span>Shows<span class="dot" id="showDot" hidden></span></span></button>
+  <button data-tab="band"><span class="ic">♫</span><span>Band</span></button>
   <button data-tab="gigs" id="gigsTabBtn" hidden><span class="ic">$</span><span>Money<span class="dot" id="gigDot" hidden></span></span></button>
   <button data-tab="mail"><span class="ic">✉</span><span>Mail<span class="dot" id="mailDot" hidden></span></span></button>
   <button data-tab="cal"><span class="ic">▦</span><span>Calendar<span class="dot" id="calDot" hidden></span></span></button>
@@ -328,13 +341,14 @@
     $('mail').hidden = !(signed && tab === 'mail');
     $('cal').hidden = !(signed && tab === 'cal');
     $('shows').hidden = !(signed && tab === 'shows');
+    $('band').hidden = !(signed && tab === 'band');
     $('addShow').hidden = !(signed && tab === 'shows' && showsView === 'shows' && canShow('shows_edit'));
     $('addTask').hidden = !(signed && tab === 'tasks' && canAdd());
     $('addGig').hidden = !(signed && tab === 'gigs' && isAdmin());
     $('gigsTabBtn').hidden = !(signed && isAdmin());
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
-  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : loadShows()); }
+  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : loadShows()); if (t === 'band') loadBand(); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -353,7 +367,7 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; musicData = null; merchData = null; contentData = null; bandCan = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
     $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
@@ -1845,6 +1859,280 @@
     }
   });
 
+  // ================= BAND TAB: MUSIC · MERCH · CONTENT =================
+  // tdMusic -> {songs:[{key,row,title,type,status,length,secs,bpm,key2,tuning,backing,vocal,starts,ends,notes,link,releases[],sets[{id,name,date}]}],
+  //   setlists:[{id,name,show,date,status,items:[{t,note}|{t,extra:true,mins}],notes,createdBy,updated,updatedBy}], statuses, types, setStatuses}
+  // tdSaveSong({key?,title,type,status,length,bpm,key2,tuning,backing,vocal,starts,ends,notes,link}) [songs_edit]
+  // tdSaveSetlist({id?,name,show,date,status,items,notes}) tdDeleteSetlist(id) [setlists]
+  // tdMerch -> {products:[{name,category,price,onHand,low[],variants:[{variant,onHand,reorderAt,price}]}], shows:[{date,venue,net,gross,attendance,perHead}], totals{units,retail,low,showNet}, shopify{connected,error,...}}  (view only: Shopify is master)
+  // tdContent -> {posts:[{row,id,date,week,day,pillar,idea,platforms,asset,caption,hashtags,status,approved,link,results,flag}], pillars, statuses, platforms, canEdit, today}
+  // tdSaveContent({row?,idea,date,pillar,platforms,asset,caption,hashtags,status,origIdea}) tdContentStatus(row,idea,status,link,results) tdApproveContent(row,idea) tdClaimContent(postId) tdDeleteContent(row,idea)[admin]
+  let bandView = 'music', musicView = 'sets', musicData = null, merchData = null, contentData = null, bandCan = null;
+  let songQuery = '', contentFilter = 'upcoming', setDraft = null;
+  const bandOK = (perm) => isAdmin() || !!(bandCan && bandCan[perm]);
+  const songIdx = () => { const m = {}; ((musicData && musicData.songs) || []).forEach((s) => { m[s.title.trim().toLowerCase()] = s; }); return m; };
+  const mmss = (sec) => { sec = Math.round(sec || 0); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return h ? h + 'h ' + m + 'm' : m + ':' + String(s).padStart(2, '0'); };
+  function setSecs(items) { const ix = songIdx(); let t = 0, unknown = 0; (items || []).forEach((it) => { if (it.extra) t += (Number(it.mins) || 0) * 60; else { const s = ix[String(it.t).trim().toLowerCase()]; if (s && s.secs) t += s.secs; else unknown++; } }); return { t, unknown }; }
+
+  function setBandView(v) {
+    bandView = v;
+    $('bandSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    loadBand();
+  }
+  async function ensureBandCan() { if (bandCan || isAdmin()) return; try { const b = await call('tdBoot'); bandCan = b.can || {}; } catch (e) { bandCan = {}; } }
+  async function loadBand() {
+    $('bandErr').textContent = '';
+    const has = bandView === 'music' ? musicData : bandView === 'merch' ? merchData : contentData;
+    if (has) renderBand(); else $('bandList').innerHTML = '<div class="empty">Loading…</div>';
+    try {
+      await ensureBandCan();
+      if (bandView === 'music') musicData = await call('tdMusic');
+      else if (bandView === 'merch') merchData = await call('tdMerch');
+      else contentData = await call('tdContent');
+      renderBand();
+    } catch (e) { if (handleAuthError(e)) return; $('bandErr').textContent = navigator.onLine === false ? 'You’re offline.' : e.message; }
+  }
+  function renderBand() { if (bandView === 'music') renderMusic(); else if (bandView === 'merch') renderMerch(); else renderContent(); }
+
+  // ---------- MUSIC ----------
+  function renderMusic() {
+    const d = musicData || { songs: [], setlists: [] };
+    let h = '<div class="seg" id="musicSeg"><button data-mv="sets" class="' + (musicView === 'sets' ? 'on' : '') + '">Setlists</button><button data-mv="songs" class="' + (musicView === 'songs' ? 'on' : '') + '">Songs</button></div>';
+    if (musicView === 'sets') {
+      if (bandOK('setlists')) h += '<button class="btn ghost small" data-bx="newSet" style="margin:6px 0">+ Setlist</button>';
+      h += card('Setlists', d.setlists.length, d.setlists.map((s) => {
+        const n = s.items.filter((i) => !i.extra).length, tt = setSecs(s.items);
+        return '<div class="task" data-set="' + esc(s.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(s.name) + '</div><div class="m">' +
+          '<span class="badge ' + (s.status === 'Final' ? 'ok' : 'st') + '">' + esc(s.status) + '</span>' + (s.date ? '<span>' + esc(dayLabel(toDate(s.date))) + '</span>' : '') +
+          (s.show ? '<span>' + esc(s.show) + '</span>' : '') + '<span>' + n + ' songs' + (tt.t ? ' · ' + mmss(tt.t) : '') + '</span></div></div></div>';
+      }).join('') || '<div class="empty">No setlists yet.</div>');
+    } else {
+      h += '<input type="text" id="songSearch" placeholder="Search songs" value="' + esc(songQuery) + '">';
+      if (bandOK('songs_edit')) h += '<button class="btn ghost small" data-bx="newSong" style="margin:0 0 6px">+ Song</button>';
+      const q = songQuery.trim().toLowerCase();
+      const list = d.songs.filter((s) => !q || (s.title + ' ' + s.type + ' ' + s.status).toLowerCase().indexOf(q) > -1);
+      const groups = {}; list.forEach((s) => { const g = s.status || 'No status'; (groups[g] = groups[g] || []).push(s); });
+      const order = (d.statuses || []).concat(['No status']);
+      Object.keys(groups).sort((a, b) => order.indexOf(a) - order.indexOf(b)).forEach((g) => {
+        h += card(g, groups[g].length, groups[g].map((s) => '<div class="task" data-song="' + esc(s.key) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(s.title) + '</div><div class="m">' +
+          (s.type === 'Cover' ? '<span class="badge">Cover</span>' : '') + ((s.releases || []).length ? '<span class="badge ok">Released</span>' : '') +
+          [s.length, s.bpm ? s.bpm + ' BPM' : '', s.key2].filter(Boolean).map((x) => '<span>' + esc(x) + '</span>').join('') + '</div></div></div>').join(''));
+      });
+      if (!list.length) h += '<div class="card"><div class="empty">No songs match.</div></div>';
+    }
+    $('bandList').innerHTML = h;
+    const ss = $('songSearch'); if (ss) { ss.oninput = (e) => { songQuery = e.target.value; const pos = e.target.selectionStart; renderMusic(); const n = $('songSearch'); n.focus(); n.setSelectionRange(pos, pos); }; }
+  }
+
+  function openSong(key) {
+    const s = key ? musicData.songs.find((x) => x.key === key) : null;
+    const edit = bandOK('songs_edit');
+    const F = [['title', 'Title'], ['length', 'Length (m:ss)'], ['bpm', 'BPM'], ['key2', 'Key'], ['tuning', 'Tuning'], ['backing', 'Backing track'], ['vocal', 'Lead vocal'],
+      ['starts', 'Starts with'], ['ends', 'Ends with'], ['link', 'Chart / lyrics link'], ['notes', 'Notes']];
+    let h = '<div id="bandSheet"><h3>' + (s ? esc(s.title) : 'New song') + '</h3>';
+    if (s && (s.releases || []).length) h += '<p class="sub">Released (' + s.releases.length + ')</p>';
+    if (s && (s.sets || []).length) h += '<p class="note">On setlists: ' + s.sets.slice(0, 5).map((x) => esc(x.name)).join(', ') + (s.sets.length > 5 ? '…' : '') + '</p>';
+    if (!edit && s) {
+      h += '<div class="kv">' + [['Type', s.type], ['Status', s.status]].concat(F.slice(1).map(([k, l]) => [l, s[k]])).filter((x) => x[1]).map((x) => '<div class="k">' + esc(x[0]) + '</div><div class="v">' + linkify(x[1]) + '</div>').join('') + '</div>';
+    } else {
+      const v = s || { type: 'Cover', status: 'Learning' };
+      if (s && !s.row) h += '<p class="note">This released song isn’t in the Song Library yet. Saving adds it.</p>';
+      h += '<div class="row"><div style="flex:1"><label class="f">Type</label><select id="sgType">' + (musicData.types || ['Original', 'Cover']).map((x) => '<option' + (x === v.type ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div>' +
+        '<div style="flex:1"><label class="f">Status</label><select id="sgStatus"><option value=""></option>' + (musicData.statuses || []).map((x) => '<option' + (x === v.status ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div></div>' +
+        F.map(([k, l]) => '<label class="f">' + l + '</label>' + (k === 'notes' ? '<textarea data-sg="' + k + '">' + esc(v[k] || '') + '</textarea>' : '<input type="text" data-sg="' + k + '" value="' + esc(v[k] || '') + '">')).join('') +
+        '<div class="err" id="bxErr"></div><button class="btn" data-bx="saveSong" data-key="' + esc(s && s.row ? s.key : '') + '">Save</button>';
+    }
+    h += '<button class="btn ghost" data-bx="close" style="margin-top:10px">Close</button></div>';
+    openSheet(h);
+  }
+
+  function openSet(id) {
+    const s = id ? musicData.setlists.find((x) => x.id === id) : null;
+    setDraft = s ? JSON.parse(JSON.stringify(s)) : { id: '', name: '', show: '', date: '', status: 'Draft', items: [], notes: '' };
+    renderSetSheet(!s && bandOK('setlists'));
+  }
+  function renderSetSheet(editing) {
+    const d = setDraft, edit = bandOK('setlists'), tt = setSecs(d.items);
+    let h = '<div id="bandSheet">';
+    if (!editing) {
+      let n = 0;
+      h += '<h3>' + esc(d.name) + '</h3><div class="m" style="display:flex;gap:6px;flex-wrap:wrap;font-size:14px;color:var(--muted)"><span class="badge ' + (d.status === 'Final' ? 'ok' : 'st') + '">' + esc(d.status) + '</span>' +
+        (d.date ? '<span>' + esc(dayLabel(toDate(d.date))) + '</span>' : '') + (d.show ? '<span>' + esc(d.show) + '</span>' : '') + '<span>' + (tt.t ? mmss(tt.t) : '') + (tt.unknown ? ' (+' + tt.unknown + ' without a length)' : '') + '</span></div>' +
+        '<div class="card">' + (d.items.map((it) => it.extra
+          ? '<div class="task"><div class="li-main"><div class="t" style="color:var(--amber)">' + esc(it.t) + (it.mins ? ' · ' + it.mins + ' min' : '') + '</div></div></div>'
+          : '<div class="task"><div style="width:22px;color:var(--muted);font-variant-numeric:tabular-nums">' + (++n) + '</div><div class="li-main"><div class="t">' + esc(it.t) + '</div>' + (it.note ? '<div class="m">' + esc(it.note) + '</div>' : '') + '</div></div>').join('') || '<div class="empty">No songs yet.</div>') + '</div>' +
+        (d.notes ? '<p class="note" style="white-space:pre-wrap">' + esc(d.notes) + '</p>' : '') +
+        (d.updatedBy ? '<p class="note">Last edited by ' + esc(d.updatedBy) + (d.updated ? ' · ' + esc(String(d.updated).slice(0, 10)) : '') + '</p>' : '') +
+        (edit ? '<div class="row"><button class="btn ghost" data-bx="delSet">Delete</button><button class="btn" data-bx="editSet">Edit</button></div>' : '');
+    } else {
+      const lib = ((musicData && musicData.songs) || []).slice().sort((a, b) => (a.status === 'In rotation' ? 0 : 1) - (b.status === 'In rotation' ? 0 : 1) || a.title.localeCompare(b.title));
+      h += '<h3>' + (d.id ? 'Edit setlist' : 'New setlist') + '</h3>' +
+        '<label class="f">Name</label><input type="text" id="stName" value="' + esc(d.name) + '">' +
+        '<div class="row"><div style="flex:1"><label class="f">Date</label><input type="date" id="stDate" value="' + esc(d.date) + '"></div>' +
+        '<div style="flex:1"><label class="f">Status</label><select id="stStatus">' + (musicData.setStatuses || ['Draft', 'Final']).map((x) => '<option' + (x === d.status ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div></div>' +
+        '<label class="f">Show (optional)</label><input type="text" id="stShow" value="' + esc(d.show) + '">' +
+        '<div class="card"><h2><span>Songs</span><span style="text-transform:none;letter-spacing:0">' + (tt.t ? mmss(tt.t) : '') + '</span></h2>' +
+        d.items.map((it, i) => '<div class="task" style="align-items:center"><div class="li-main"><div class="t"' + (it.extra ? ' style="color:var(--amber)"' : '') + '>' + esc(it.t) + (it.extra && it.mins ? ' · ' + it.mins + ' min' : '') + '</div>' +
+          (it.extra ? '' : '<input type="text" data-note="' + i + '" value="' + esc(it.note || '') + '" placeholder="Note (optional)" style="margin:4px 0 0;padding:6px 10px;font-size:13px">') + '</div>' +
+          '<button class="icon-btn" data-mv-up="' + i + '" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button class="icon-btn" data-mv-dn="' + i + '" aria-label="Move down"' + (i < d.items.length - 1 ? '' : ' disabled') + '>↓</button>' +
+          '<button class="icon-btn" data-rm="' + i + '" aria-label="Remove">✕</button></div>').join('') +
+        '<div class="row" style="margin-top:8px"><select id="stAdd"><option value="">Add a song…</option>' + lib.map((s) => '<option>' + esc(s.title) + '</option>').join('') + '</select></div>' +
+        '<div class="row"><input type="text" id="stExtra" placeholder="Break / intro / jam" style="flex:2"><input type="text" id="stMins" inputmode="numeric" placeholder="min" style="flex:1"><button class="btn ghost small" data-bx="addExtra">Add</button></div></div>' +
+        '<label class="f">Notes</label><textarea id="stNotes">' + esc(d.notes) + '</textarea>' +
+        '<div class="err" id="bxErr"></div><div class="row">' + (d.id ? '<button class="btn ghost" data-bx="cancelEdit">Cancel</button>' : '') + '<button class="btn" data-bx="saveSet">Save setlist</button></div>';
+    }
+    h += '<button class="btn ghost" data-bx="close" style="margin-top:10px">Close</button></div>';
+    openSheet(h);
+    const add = $('stAdd'); if (add) add.onchange = () => { if (!add.value) return; syncDraft(); setDraft.items.push({ t: add.value }); renderSetSheet(true); };
+  }
+  function syncDraft() {
+    if (!$('stName')) return;
+    setDraft.name = $('stName').value; setDraft.date = $('stDate').value; setDraft.status = $('stStatus').value; setDraft.show = $('stShow').value; setDraft.notes = $('stNotes').value;
+    document.querySelectorAll('[data-note]').forEach((i) => { setDraft.items[Number(i.dataset.note)].note = i.value.trim(); });
+  }
+
+  // ---------- MERCH (view only) ----------
+  function renderMerch() {
+    const d = merchData; if (!d) return;
+    const T = d.totals || {};
+    let h = '<div class="card"><h2>On hand</h2><div class="stats">' + stat(String(T.units || 0), 'Units', '') + stat(money(T.retail), 'Retail value', '') + stat(String(T.low || 0), 'Low stock', T.low ? 'warn' : '') + '</div>' +
+      '<p class="note" style="margin:8px 0 0">' + (d.shopify && d.shopify.connected ? 'Counts come from Shopify.' + (d.shopify.error ? ' Last sync failed: ' + esc(d.shopify.error) : '') : 'Shopify isn’t connected yet, so these are the sheet’s counts.') + ' View only — change stock and prices in Shopify.</p></div>';
+    const prods = (d.products || []).slice().sort((a, b) => (b.low.length ? 1 : 0) - (a.low.length ? 1 : 0) || a.name.localeCompare(b.name));
+    h += card('Products', prods.length, prods.map((p) => '<div class="task"><div class="li-main"><div class="t">' + esc(p.name) + '</div><div class="m">' +
+      (p.category ? '<span>' + esc(p.category) + '</span>' : '') + '<span>' + esc(money(p.price)) + '</span>' + (p.low.length ? '<span class="badge over">Low</span>' : '') + '</div>' +
+      (p.variants.length > 1 || (p.variants[0] && p.variants[0].variant) ? '<div class="m">' + p.variants.map((v) => '<span' + (v.reorderAt != null && v.onHand <= v.reorderAt ? ' style="color:#ff8a8d"' : '') + '>' + esc((v.variant || 'One size') + ': ' + v.onHand) + '</span>').join('') + '</div>' : '') +
+      '</div><div class="li-right" style="align-self:center;font-weight:700">' + esc(p.onHand) + '</div></div>').join('') || '<div class="empty">No merch in the sheet.</div>');
+    const shows = (d.shows || []).slice(0, 12);
+    if (shows.length) h += card('Merch at shows', money(T.showNet) + ' net', '<ul class="list">' + shows.map((s) => li(s.venue || s.name, dayLabel(toDate(s.date)) + (s.attendance ? ' · ' + money(s.perHead).replace(/\.00$/, '') + '/head' : ''), money(s.net), '')).join('') + '</ul>');
+    $('bandList').innerHTML = h;
+  }
+
+  // ---------- CONTENT ----------
+  const myName = () => (session && session.name) || '';
+  const approvedByMe = (p) => new RegExp('\\b' + myName() + '\\b').test(p.approved || '');
+  function renderContent() {
+    const d = contentData; if (!d) return;
+    const today = d.today || ymd(new Date());
+    const posts = d.posts || [];
+    const needs = (p) => p.status !== 'Posted' && /approval/i.test(p.status) && !approvedByMe(p);
+    const chips = [['upcoming', 'Upcoming'], ['approve', 'Needs approval (' + posts.filter(needs).length + ')'], ['ideas', 'Ideas'], ['posted', 'Posted']];
+    let h = '<div class="chips" id="contentChips">' + chips.map(([k, l]) => '<button class="chip' + (k === contentFilter ? ' on' : '') + '" data-f="' + k + '">' + esc(l) + '</button>').join('') + '</div>';
+    if (d.canEdit || isAdmin()) h += '<button class="btn ghost small" data-bx="newPost" style="margin:0 0 6px">+ Post</button>';
+    let list;
+    if (contentFilter === 'posted') list = posts.filter((p) => p.status === 'Posted').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    else if (contentFilter === 'ideas') list = posts.filter((p) => !p.date && p.status !== 'Posted');
+    else if (contentFilter === 'approve') list = posts.filter(needs).sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
+    else list = posts.filter((p) => p.date && p.date >= today && p.status !== 'Posted').sort((a, b) => a.date.localeCompare(b.date));
+    if (contentFilter === 'upcoming' || contentFilter === 'posted') {
+      const byWeek = {}; list.forEach((p) => { const k = p.week ? 'Week of ' + dayLabel(toDate(p.week)) : 'No date'; (byWeek[k] = byWeek[k] || []).push(p); });
+      Object.keys(byWeek).forEach((k) => { h += card(k, byWeek[k].length, byWeek[k].map(postRow).join('')); });
+      if (!list.length) h += '<div class="card"><div class="empty">Nothing here.</div></div>';
+    } else h += card(chips.find((c) => c[0] === contentFilter)[1].replace(/ \(\d+\)$/, ''), list.length, list.map(postRow).join('') || '<div class="empty">Nothing here.</div>');
+    $('bandList').innerHTML = h;
+  }
+  function postRow(p) {
+    return '<div class="task" data-post="' + p.row + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(p.idea) + '</div><div class="m">' +
+      '<span class="badge ' + (p.status === 'Posted' ? 'ok' : /approval/i.test(p.status) ? 'amb' : 'st') + '">' + esc(p.status) + '</span>' + (p.day ? '<span>' + esc(p.day) + '</span>' : '') +
+      (p.pillar ? '<span>' + esc(p.pillar) + '</span>' : '') + (p.platforms ? '<span>' + esc(p.platforms) + '</span>' : '') + (p.flag ? '<span class="badge over">' + esc(p.flag) + '</span>' : '') +
+      (p.approved ? '<span class="badge ok">✓ Approved</span>' : '') + '</div></div></div>';
+  }
+  function openPost(row, editing) {
+    const d = contentData, p = row ? d.posts.find((x) => x.row === Number(row)) : null;
+    const edit = d.canEdit || isAdmin();
+    let h = '<div id="bandSheet">';
+    if (p && !editing) {
+      h += '<h3>' + esc(p.idea) + '</h3><div class="kv">' + [['When', p.day ? p.day + (p.date ? ' (' + dayLabel(toDate(p.date)) + ')' : '') : 'No date yet'], ['Status', p.status], ['Pillar', p.pillar], ['Platforms', p.platforms],
+        ['Asset', p.asset], ['Hashtags', p.hashtags], ['Approved', p.approved], ['Posted link', p.link], ['Results', p.results]].filter((x) => x[1]).map((x) => '<div class="k">' + esc(x[0]) + '</div><div class="v">' + linkify(x[1]) + '</div>').join('') + '</div>' +
+        (p.caption ? '<div class="card" style="white-space:pre-wrap;font-size:14px"><h2>Caption</h2>' + esc(p.caption) + '</div>' : '') +
+        '<div class="row" style="margin-top:10px">' + (p.status !== 'Posted' && !approvedByMe(p) ? '<button class="btn" data-bx="approve" data-row="' + p.row + '">Approve</button>' : '') +
+        (p.id && p.status !== 'Posted' ? '<button class="btn ghost" data-bx="claim" data-row="' + p.row + '">I’ll do it</button>' : '') + '</div>';
+      if (edit) {
+        h += '<div class="card"><h2>Update status</h2><select id="ctStatus">' + (d.statuses || []).map((x) => '<option' + (x === p.status ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' +
+          '<label class="f">Posted link (optional)</label><input type="text" id="ctLink" value="' + esc(p.link) + '"><label class="f">Results (optional)</label><input type="text" id="ctRes" value="' + esc(p.results) + '" placeholder="views / likes">' +
+          '<button class="btn ghost small" data-bx="setStatus" data-row="' + p.row + '">Save status</button></div>' +
+          '<div class="row">' + (isAdmin() ? '<button class="btn ghost" data-bx="delPost" data-row="' + p.row + '">Delete</button>' : '') + '<button class="btn ghost" data-bx="editPost" data-row="' + p.row + '">Edit post</button></div>';
+      }
+      h += '<div class="err" id="bxErr"></div>';
+    } else {
+      const v = p || { status: (d.statuses || ['Idea'])[0] };
+      const plats = String(v.platforms || '').split(/\s*,\s*/).filter(Boolean);
+      h += '<h3>' + (p ? 'Edit post' : 'New post') + '</h3>' +
+        '<label class="f">Idea / title</label><input type="text" id="cpIdea" value="' + esc(v.idea || '') + '">' +
+        '<div class="row"><div style="flex:1"><label class="f">Date (blank = idea)</label><input type="date" id="cpDate" value="' + esc(v.date || '') + '"></div>' +
+        '<div style="flex:1"><label class="f">Status</label><select id="cpStatus">' + (d.statuses || []).map((x) => '<option' + (x === v.status ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div></div>' +
+        '<label class="f">Pillar</label><select id="cpPillar"><option value=""></option>' + (d.pillars || []).map((x) => '<option' + (x === v.pillar ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' +
+        '<label class="f">Platforms</label><div class="chips" id="cpPlats">' + (d.platforms || []).map((x) => '<button class="chip' + (plats.indexOf(x) > -1 ? ' on' : '') + '" data-plat="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' +
+        '<label class="f">Asset / file (start with NEED:, SHOOT: or EDIT: if it isn’t ready)</label><input type="text" id="cpAsset" value="' + esc(v.asset || '') + '">' +
+        '<label class="f">Caption</label><textarea id="cpCap">' + esc(v.caption || '') + '</textarea>' +
+        '<label class="f">Hashtags</label><input type="text" id="cpTags" value="' + esc(v.hashtags || '') + '">' +
+        '<div class="err" id="bxErr"></div><button class="btn" data-bx="savePost" data-row="' + (p ? p.row : '') + '">Save post</button>';
+    }
+    h += '<button class="btn ghost" data-bx="close" style="margin-top:10px">Close</button></div>';
+    openSheet(h);
+  }
+
+  // ---------- events ----------
+  $('bandSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setBandView(b.dataset.v); });
+  $('bandList').addEventListener('click', (e) => {
+    const mv = e.target.closest('[data-mv]'); if (mv) { musicView = mv.dataset.mv; renderMusic(); return; }
+    const st = e.target.closest('[data-set]'); if (st) { openSet(st.dataset.set); return; }
+    const sg = e.target.closest('[data-song]'); if (sg) { openSong(sg.dataset.song); return; }
+    const po = e.target.closest('[data-post]'); if (po) { openPost(po.dataset.post); return; }
+    const ch = e.target.closest('#contentChips .chip'); if (ch) { contentFilter = ch.dataset.f; renderContent(); return; }
+    const b = e.target.closest('[data-bx]'); if (!b) return;
+    if (b.dataset.bx === 'newSet') openSet(null); else if (b.dataset.bx === 'newSong') openSong(null); else if (b.dataset.bx === 'newPost') openPost(null, true);
+  });
+  $('sheet').addEventListener('click', async (e) => {
+    if (!$('bandSheet')) return;
+    const pl = e.target.closest('[data-plat]'); if (pl) { pl.classList.toggle('on'); return; }
+    const up = e.target.closest('[data-mv-up]'), dn = e.target.closest('[data-mv-dn]'), rm = e.target.closest('[data-rm]');
+    if (up || dn || rm) {
+      syncDraft(); const it = setDraft.items;
+      if (up) { const i = +up.dataset.mvUp; [it[i - 1], it[i]] = [it[i], it[i - 1]]; }
+      if (dn) { const i = +dn.dataset.mvDn; [it[i + 1], it[i]] = [it[i], it[i + 1]]; }
+      if (rm) it.splice(+rm.dataset.rm, 1);
+      renderSetSheet(true); return;
+    }
+    const b = e.target.closest('[data-bx]'); if (!b) return;
+    const act = b.dataset.bx;
+    const run = async (fn, msg, after) => {
+      if ($('bxErr')) $('bxErr').textContent = ''; b.disabled = true; const l = b.textContent; b.innerHTML = '<span class="spin"></span>';
+      try { const r = await fn(); toast(msg); await (after ? after(r) : null); }
+      catch (er) { if (handleAuthError(er)) return; if ($('bxErr')) $('bxErr').textContent = er.message; else toast(er.message); b.disabled = false; b.textContent = l; }
+    };
+    if (act === 'close') { closeSheet(); setDraft = null; return; }
+    if (act === 'editSet') { renderSetSheet(true); return; }
+    if (act === 'cancelEdit') { setDraft = JSON.parse(JSON.stringify(musicData.setlists.find((x) => x.id === setDraft.id))); renderSetSheet(false); return; }
+    if (act === 'addExtra') { syncDraft(); const t = $('stExtra').value.trim(); if (!t) return; setDraft.items.push({ t, extra: true, mins: Number($('stMins').value) || 0 }); renderSetSheet(true); return; }
+    if (act === 'saveSet') {
+      syncDraft(); const d = setDraft;
+      if (!d.name.trim()) { $('bxErr').textContent = 'Give the setlist a name.'; return; }
+      return run(() => call('tdSaveSetlist', [{ id: d.id, name: d.name.trim(), show: d.show.trim(), date: d.date, status: d.status, items: d.items, notes: d.notes.trim() }]), 'Setlist saved',
+        async (id) => { musicData = await call('tdMusic'); renderMusic(); const s = musicData.setlists.find((x) => x.id === id); if (s) { setDraft = JSON.parse(JSON.stringify(s)); renderSetSheet(false); } else closeSheet(); });
+    }
+    if (act === 'delSet') { if (!confirm('Delete the setlist “' + setDraft.name + '”?')) return; return run(() => call('tdDeleteSetlist', [setDraft.id]), 'Setlist deleted', async () => { closeSheet(); musicData = await call('tdMusic'); renderMusic(); }); }
+    if (act === 'saveSong') {
+      const v = { key: b.dataset.key || '', type: $('sgType').value, status: $('sgStatus').value };
+      document.querySelectorAll('[data-sg]').forEach((i) => { v[i.dataset.sg] = i.value.trim(); });
+      if (!v.title) { $('bxErr').textContent = 'Song needs a title.'; return; }
+      return run(() => call('tdSaveSong', [v]), 'Song saved', async () => { closeSheet(); musicData = await call('tdMusic'); renderMusic(); });
+    }
+    const reloadContent = async (reopenRow) => { contentData = await call('tdContent'); renderContent(); if (reopenRow) openPost(reopenRow); else closeSheet(); };
+    const P = b.dataset.row ? contentData.posts.find((x) => x.row === Number(b.dataset.row)) : null;
+    if (act === 'approve') return run(() => call('tdApproveContent', [P.row, P.idea]), 'Approved', () => reloadContent(P.row));
+    if (act === 'claim') return run(() => call('tdClaimContent', [P.id]), 'Added to your tasks', () => reloadContent(P.row));
+    if (act === 'setStatus') return run(() => call('tdContentStatus', [P.row, P.idea, $('ctStatus').value, $('ctLink').value, $('ctRes').value]), 'Status saved', () => reloadContent(P.row));
+    if (act === 'editPost') { openPost(P.row, true); return; }
+    if (act === 'delPost') { if (!confirm('Delete this post from the content calendar?')) return; return run(() => call('tdDeleteContent', [P.row, P.idea]), 'Post deleted', () => reloadContent(null)); }
+    if (act === 'savePost') {
+      const v = { idea: $('cpIdea').value.trim(), date: $('cpDate').value, status: $('cpStatus').value, pillar: $('cpPillar').value,
+        platforms: [...document.querySelectorAll('#cpPlats .chip.on')].map((x) => x.dataset.plat).join(', '), asset: $('cpAsset').value, caption: $('cpCap').value, hashtags: $('cpTags').value };
+      if (P) { v.row = P.row; v.origIdea = P.idea; }
+      if (!v.idea) { $('bxErr').textContent = 'Give the post an idea / title.'; return; }
+      return run(() => call('tdSaveContent', [v]), 'Post saved', async (row) => { await reloadContent(null); });
+    }
+  });
+
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
   // Band list: tdTasks -> {tasks:[]}, fields id, title, details, assignee, assignees[], due, status, priority, area, canEdit, mine
@@ -2116,11 +2404,11 @@
   // ---------- wire up ----------
   $('loginBtn').onclick = doLogin;
   $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : loadShows()) : loadHome());
+  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : loadShows()) : tab === 'band' ? loadBand() : loadHome());
   $('menuBtn').onclick = () => { if (confirm('Sign out on this phone?')) signOut(); };
   $('openFull').onclick = () => { window.open(API_URL + '?k=' + encodeURIComponent(session.key), '_blank'); };
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => goTab(b.dataset.tab); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : loadShows()) : loadHome()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : loadShows()) : tab === 'band' ? loadBand() : loadHome()); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
