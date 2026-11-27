@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111113">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stage Garrett">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>Stage Garrett</title>
+<style>
+  :root{
+    --bg:#111113; --card:#1b1b1f; --line:#2a2a30; --text:#f2f2f3; --muted:#9a9aa3;
+    --red:#e03a3e; --green:#3fb37f; --amber:#e0a43a;
+    --r:14px; --safe-top:env(safe-area-inset-top); --safe-bot:env(safe-area-inset-bottom);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  button,input{font:inherit}
+  .wrap{max-width:560px;margin:0 auto;padding:calc(16px + var(--safe-top)) 16px calc(24px + var(--safe-bot))}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.2px}
+  .brand img{width:30px;height:30px;border-radius:8px}
+  .hi{font-size:24px;font-weight:700;margin:4px 0 2px}
+  .sub{color:var(--muted);font-size:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin:12px 0}
+  .card h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin:0 0 10px}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .stat .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+  .stat .l{font-size:12px;color:var(--muted)}
+  .big{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+  .pos{color:var(--green)} .neg{color:var(--red)} .warn{color:var(--amber)}
+  ul.list{list-style:none;margin:0;padding:0}
+  ul.list li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+  ul.list li:first-child{border-top:0}
+  .li-main{min-width:0}
+  .li-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .li-meta{font-size:13px;color:var(--muted)}
+  .li-right{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .empty{color:var(--muted);font-size:14px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;
+    padding:12px 16px;background:var(--red);color:#fff;font-weight:600;cursor:pointer;width:100%}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+  .btn:disabled{opacity:.6}
+  .row{display:flex;gap:10px}
+  .icon-btn{background:transparent;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 10px;cursor:pointer}
+  input[type=text],input[type=password]{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
+    background:#0d0d0f;color:var(--text);margin:8px 0 12px}
+  .err{color:var(--red);font-size:14px;min-height:20px}
+  #homeErr:empty{display:none}
+  .note{font-size:13px;color:var(--muted)}
+  .tip{background:#1f1a12;border:1px solid #3a2f17;color:#f1d9a6;border-radius:12px;padding:10px 12px;font-size:14px;margin:12px 0}
+  .stale{font-size:12px;color:var(--muted);text-align:center;margin-top:6px}
+  .spin{width:16px;height:16px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:s 1s linear infinite}
+  @keyframes s{to{transform:rotate(360deg)}}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><img src="icons/icon-192.png" alt=""><span>Stage Garrett</span></div>
+    <div class="row" id="topActions" hidden>
+      <button class="icon-btn" id="refreshBtn" aria-label="Refresh">↻</button>
+      <button class="icon-btn" id="menuBtn" aria-label="Sign out">Sign out</button>
+    </div>
+  </header>
+
+  <!-- LOGIN -->
+  <section id="login" hidden>
+    <div class="hi">Sign in</div>
+    <p class="sub">Paste your dashboard link (the one you open the dashboard with) or just your key. You only do this once on this phone.</p>
+    <input id="keyInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Dashboard link or key">
+    <div class="err" id="loginErr"></div>
+    <button class="btn" id="loginBtn">Sign in</button>
+    <p class="note" style="margin-top:14px">Your key stays on this phone and is only sent to your dashboard. Use “Sign out” to remove it.</p>
+  </section>
+
+  <!-- HOME -->
+  <section id="home" hidden>
+    <div class="hi" id="greet">Hi</div>
+    <div class="sub" id="roleLine"></div>
+    <div id="installTip" class="tip" hidden></div>
+    <div id="homeErr" class="err"></div>
+    <div id="content"></div>
+    <div class="stale" id="stale"></div>
+    <div style="margin-top:16px"><button class="btn ghost" id="openFull">Open full dashboard</button></div>
+  </section>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbz_rWGa0R3Eul_ptO5FgFHnvr4_Lht91djVIfWmeszDH9ksBRtOHuQxj_hV2UzGQisJ/exec';
+  const STORE = 'sg_app_session_v1';
+  const CACHE = 'sg_app_cache_v1';
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- storage (wrapped: storage can be unavailable) ----------
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+  };
+  let session = store.get(STORE);
+
+  // ---------- API ----------
+  async function api(body) {
+    const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error('Server error (' + res.status + ')');
+    const out = await res.json();
+    if (!out.ok) throw new Error(out.error || 'Request failed');
+    return out;
+  }
+  const call = (fn, args) => api({ key: session.key, fn, args: args || [] }).then((o) => o.data);
+  const batch = (calls) => api({ key: session.key, calls }).then((o) => o.results);
+
+  // ---------- helpers ----------
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = (n) => (Number(n) || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  const toDate = (s) => {
+    if (!s) return null;
+    const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    const d = new Date(s); return isNaN(d) ? null : d;
+  };
+  const dayLabel = (d) => d ? d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '';
+  const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+
+  function extractKey(raw) {
+    raw = (raw || '').trim();
+    if (!raw) return '';
+    try {
+      if (/^https?:\/\//i.test(raw)) { const u = new URL(raw); return (u.searchParams.get('k') || '').trim(); }
+    } catch (e) {}
+    const m = raw.match(/[?&]k=([^&#\s]+)/);
+    return m ? decodeURIComponent(m[1]) : raw;
+  }
+
+  // ---------- views ----------
+  function show(view) {
+    $('login').hidden = view !== 'login';
+    $('home').hidden = view !== 'home';
+    $('topActions').hidden = view !== 'home';
+  }
+
+  async function doLogin() {
+    const key = extractKey($('keyInput').value);
+    $('loginErr').textContent = '';
+    if (!key) { $('loginErr').textContent = 'Paste your dashboard link or key.'; return; }
+    const btn = $('loginBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Checking…';
+    try {
+      const out = await api({ key, fn: 'apiWhoAmI' });
+      session = { key, name: out.data.name, role: out.data.role };
+      store.set(STORE, session);
+      $('keyInput').value = '';
+      startHome();
+    } catch (e) {
+      $('loginErr').textContent = /no longer valid/i.test(e.message) ? 'That link or key isn’t valid. Check it and try again.' : e.message;
+    } finally { btn.disabled = false; btn.textContent = 'Sign in'; }
+  }
+
+  function signOut() {
+    store.del(STORE); store.del(CACHE); session = null;
+    $('content').innerHTML = ''; show('login');
+  }
+
+  function startHome() {
+    show('home');
+    $('greet').textContent = 'Hi ' + (session.name || '') ;
+    $('roleLine').textContent = session.role === 'admin' ? 'Stage Garrett LLC · Admin' : 'Twisted Dragon · Band member';
+    installTip();
+    const cached = store.get(CACHE);
+    if (cached && cached.who === session.name) { render(cached.data); $('stale').textContent = 'Last updated ' + new Date(cached.at).toLocaleString(); }
+    load();
+  }
+
+  async function load() {
+    $('homeErr').textContent = '';
+    const btn = $('refreshBtn'); btn.disabled = true; btn.textContent = '…';
+    try {
+      let data;
+      if (session.role === 'admin') {
+        const r = await batch([{ fn: 'getTax' }, { fn: 'getGigs' }]);
+        data = { kind: 'admin', tax: r[0].ok ? r[0].data : null, gigs: r[1].ok ? r[1].data : null,
+                 errors: r.filter((x) => !x.ok).map((x) => x.error) };
+      } else {
+        const r = await batch([{ fn: 'tdBoot' }, { fn: 'tdShows' }]);
+        data = { kind: 'member', boot: r[0].ok ? r[0].data : null, shows: r[1].ok ? r[1].data : null,
+                 errors: r.filter((x) => !x.ok).map((x) => x.error) };
+      }
+      render(data);
+      store.set(CACHE, { who: session.name, at: Date.now(), data });
+      $('stale').textContent = 'Updated just now';
+      if (data.errors.length) $('homeErr').textContent = 'Some sections didn’t load: ' + data.errors.join('; ');
+    } catch (e) {
+      if (/no longer valid/i.test(e.message)) { signOut(); $('loginErr').textContent = 'Your key was changed or turned off. Sign in again.'; return; }
+      $('homeErr').textContent = navigator.onLine === false ? 'You’re offline. Showing the last saved data.' : e.message;
+    } finally { btn.disabled = false; btn.textContent = '↻'; }
+  }
+
+  // ---------- rendering ----------
+  function render(d) {
+    $('content').innerHTML = d.kind === 'admin' ? renderAdmin(d) : renderMember(d);
+  }
+
+  function renderAdmin(d) {
+    let h = '';
+    const t = d.tax;
+    if (t) {
+      h += '<div class="card"><h2>' + esc(t.year || '') + ' so far</h2><div class="stats">' +
+        stat(money(t.income), 'Income', 'pos') + stat(money(t.expenses), 'Expenses', '') +
+        stat(money(t.net), 'Net', (t.net || 0) >= 0 ? 'pos' : 'neg') + '</div></div>';
+    }
+    const gigs = (d.gigs && d.gigs.gigs) || [];
+    const today = startOfToday();
+    const owedGigs = gigs.filter((g) => (Number(g.owed) || 0) > 0 && (toDate(g.date) || today) <= today)
+      .sort((a, b) => (toDate(a.date) || 0) - (toDate(b.date) || 0));
+    const owedTotal = owedGigs.reduce((s, g) => s + (Number(g.owed) || 0), 0);
+    h += '<div class="card"><h2>Owed to you</h2><div class="big ' + (owedTotal ? 'warn' : '') + '">' + money(owedTotal) + '</div>' +
+      (owedGigs.length ? '<ul class="list" style="margin-top:8px">' + owedGigs.slice(0, 8).map((g) =>
+        li(g.title || g.client, dayLabel(toDate(g.date)) + (g.client ? ' · ' + g.client : ''), money(g.owed), 'warn')).join('') + '</ul>'
+        : '<div class="empty" style="margin-top:6px">Nothing outstanding.</div>') + '</div>';
+    const upcoming = gigs.filter((g) => { const dt = toDate(g.date); return dt && dt >= today; })
+      .sort((a, b) => toDate(a.date) - toDate(b.date)).slice(0, 8);
+    h += '<div class="card"><h2>Upcoming gigs</h2>' + (upcoming.length ? '<ul class="list">' + upcoming.map((g) =>
+      li(g.title || g.client, dayLabel(toDate(g.date)) + (g.start ? ' · ' + g.start : '') + (g.location ? ' · ' + g.location : ''),
+        g.pay ? money(g.pay) : '', '')).join('') + '</ul>' : '<div class="empty">No upcoming gigs.</div>') + '</div>';
+    return h;
+  }
+
+  function renderMember(d) {
+    let h = '';
+    const members = (d.boot && d.boot.members) || [];
+    if (members.length) h += '<div class="card"><h2>Twisted Dragon</h2><div class="sub">' + members.map((m) => esc(m.name)).join(' · ') + '</div></div>';
+    const shows = Array.isArray(d.shows) ? d.shows : (d.shows && (d.shows.shows || d.shows.rows)) || [];
+    const today = startOfToday();
+    const pick = (o, keys) => { for (const k of keys) if (o && o[k]) return o[k]; return ''; };
+    const up = shows.map((s) => ({ s, dt: toDate(pick(s, ['date', 'Date', 'showDate'])) }))
+      .filter((x) => x.dt && x.dt >= today).sort((a, b) => a.dt - b.dt).slice(0, 8);
+    h += '<div class="card"><h2>Upcoming shows</h2>' + (up.length ? '<ul class="list">' + up.map((x) =>
+      li(pick(x.s, ['venue', 'Venue', 'title', 'name']) || 'Show', dayLabel(x.dt) + (pick(x.s, ['city', 'City']) ? ' · ' + pick(x.s, ['city', 'City']) : ''),
+        pick(x.s, ['status', 'Status']), '')).join('') + '</ul>' : '<div class="empty">No upcoming shows yet.</div>') + '</div>';
+    return h;
+  }
+
+  const stat = (v, l, cls) => '<div class="stat"><div class="v ' + cls + '">' + esc(v) + '</div><div class="l">' + esc(l) + '</div></div>';
+  const li = (title, meta, right, cls) => '<li><div class="li-main"><div class="li-title">' + esc(title) + '</div><div class="li-meta">' + esc(meta) +
+    '</div></div><div class="li-right ' + cls + '">' + esc(right) + '</div></li>';
+
+  // ---------- install tip ----------
+  let deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; installTip(); });
+  function installTip() {
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+    const el = $('installTip');
+    if (standalone) { el.hidden = true; return; }
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    if (deferredPrompt) {
+      el.innerHTML = 'Add this app to your home screen. <button class="btn" style="margin-top:8px" id="installBtn">Install app</button>';
+      el.hidden = false;
+      $('installBtn').onclick = async () => { deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; el.hidden = true; };
+    } else if (ios) {
+      el.textContent = 'To install: tap the Share button in Safari, then “Add to Home Screen”.';
+      el.hidden = false;
+    } else el.hidden = true;
+  }
+
+  // ---------- wire up ----------
+  $('loginBtn').onclick = doLogin;
+  $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
+  $('refreshBtn').onclick = load;
+  $('menuBtn').onclick = () => { if (confirm('Sign out on this phone?')) signOut(); };
+  $('openFull').onclick = () => { window.open(API_URL + '?k=' + encodeURIComponent(session.key), '_blank'); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) load(); });
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (session && session.key) startHome(); else show('login');
+})();
+</script>
+</body>
+</html>
