@@ -182,10 +182,22 @@
   <!-- SHOWS -->
   <section id="shows" hidden>
     <div class="hi">Shows</div>
+    <div class="seg" id="showsSeg">
+      <button data-v="shows" class="on">Shows</button>
+      <button data-v="pipe">Pipeline<span class="dot" id="pipeDot" hidden style="background:var(--red);color:#fff;border-radius:9px;font-size:11px;padding:0 6px;margin-left:4px"></span></button>
+    </div>
+    <div id="showsMain">
     <div class="chips" id="showChips"></div>
     <div id="showsErr" class="err"></div>
     <div id="showList"></div>
     <div class="stale" id="showsStale"></div>
+    </div>
+    <div id="pipeView" hidden>
+      <input type="text" id="pipeSearch" placeholder="Search band, venue, city, promoter">
+      <div class="chips" id="pipeChips"></div>
+      <div id="pipeErr" class="err"></div>
+      <div id="pipeList"></div>
+    </div>
   </section>
 
   <!-- MAIL -->
@@ -316,13 +328,13 @@
     $('mail').hidden = !(signed && tab === 'mail');
     $('cal').hidden = !(signed && tab === 'cal');
     $('shows').hidden = !(signed && tab === 'shows');
-    $('addShow').hidden = !(signed && tab === 'shows' && canShow('shows_edit'));
+    $('addShow').hidden = !(signed && tab === 'shows' && showsView === 'shows' && canShow('shows_edit'));
     $('addTask').hidden = !(signed && tab === 'tasks' && canAdd());
     $('addGig').hidden = !(signed && tab === 'gigs' && isAdmin());
     $('gigsTabBtn').hidden = !(signed && isAdmin());
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
-  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') loadShows(); }
+  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : loadShows()); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -341,7 +353,7 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
     $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
@@ -1502,6 +1514,114 @@
   $('showChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; showFilter = c.dataset.f; renderShows(); });
   $('addShow').onclick = openAddShow;
 
+  // ================= BOOKING PIPELINE (inside Shows tab) =================
+  // tdLeads -> { leads:[{row,date,headliner,others,venue,city,tier,capacity,fit,fitNotes,promoter,contact,email,status,touches,firstPitched,
+  //   lastContacted,nextFollowUp,sourceUrl,notes}], stages:[], strict, today }
+  // tdSaveLead({row,status,nextFollowUp,lastContacted,note})   tdLeadToShow(row,status,addToCalendar,start)   perm: pipeline_edit (+ shows_edit to convert)
+  let leadsData = null, leadFilter = 'due', leadQuery = '', showsView = 'shows';
+  const CLOSED_ = ['Confirmed', 'Declined', 'No Response', 'Log only'];
+  const leadDue = (l) => l.nextFollowUp && /^\d{4}-/.test(l.nextFollowUp) && l.nextFollowUp <= ymd(new Date()) && CLOSED_.indexOf(l.status) === -1;
+  const allLeads = () => (leadsData && leadsData.leads) || [];
+
+  function setShowsView(v) {
+    showsView = v;
+    $('showsSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    $('showsMain').hidden = v !== 'shows'; $('pipeView').hidden = v !== 'pipe';
+    show('app');
+    if (v === 'pipe') loadLeads(); else loadShows();
+  }
+  async function loadLeads() {
+    $('pipeErr').textContent = '';
+    if (leadsData) renderLeads(); else $('pipeList').innerHTML = '<div class="empty">Loading…</div>';
+    try {
+      leadsData = await call('tdLeads');
+      if (!showsData) { try { const b = await call('tdBoot'); showsData = { d: { shows: [] }, can: b.can || {}, members: (b.members || []).map((m) => m.name) }; } catch (e) {} }
+      renderLeads();
+    } catch (e) { if (handleAuthError(e)) return; $('pipeErr').textContent = navigator.onLine === false ? 'You’re offline.' : e.message; }
+  }
+  function leadBadge(st) {
+    const cls = st === 'Confirmed' ? 'ok' : st === 'Tentative' || /interested/i.test(st) ? 'amb' : st === 'Declined' || st === 'No Response' ? 'over' : 'st';
+    return '<span class="badge ' + cls + '">' + esc(st) + '</span>';
+  }
+  function leadRow(l) {
+    const d = toDate(l.date);
+    return '<div class="task" data-lead="' + l.row + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc((l.headliner || 'Show') + (l.venue ? ' @ ' + l.venue : '')) + '</div>' +
+      '<div class="m">' + leadBadge(l.status) + (d ? '<span>' + esc(dayLabel(d)) + '</span>' : l.date ? '<span>' + esc(l.date) + '</span>' : '') + (l.city ? '<span>' + esc(l.city) + '</span>' : '') +
+      (l.fit ? '<span class="badge">Fit ' + esc(l.fit) + '</span>' : '') + (leadDue(l) ? '<span class="badge over">Follow up ' + esc(dayLabel(toDate(l.nextFollowUp))) + '</span>' : '') + '</div></div></div>';
+  }
+  function renderLeads() {
+    const counts = {}; allLeads().forEach((l) => { counts[l.status] = (counts[l.status] || 0) + 1; });
+    const stages = ((leadsData && leadsData.stages) || []).filter((s) => counts[s]);
+    const chips = [['due', 'Follow-ups due'], ['active', 'Active']].concat(stages.map((s) => [s, s + ' (' + counts[s] + ')'])).concat([['all', 'All']]);
+    $('pipeChips').innerHTML = chips.map(([k, l]) => '<button class="chip' + (k === leadFilter ? ' on' : '') + '" data-f="' + esc(k) + '">' + esc(l) + '</button>').join('');
+    let list = allLeads().slice();
+    if (leadFilter === 'due') list = list.filter(leadDue);
+    else if (leadFilter === 'active') list = list.filter((l) => CLOSED_.indexOf(l.status) === -1);
+    else if (leadFilter !== 'all') list = list.filter((l) => l.status === leadFilter);
+    const q = leadQuery.trim().toLowerCase();
+    if (q) list = list.filter((l) => [l.headliner, l.others, l.venue, l.city, l.promoter, l.contact].join(' ').toLowerCase().indexOf(q) > -1);
+    list.sort(leadFilter === 'due' ? (a, b) => a.nextFollowUp.localeCompare(b.nextFollowUp) : (a, b) => (b.fit || 0) - (a.fit || 0) || String(a.date).localeCompare(String(b.date)));
+    const shown = list.slice(0, 100);
+    $('pipeList').innerHTML = card(leadFilter === 'due' ? 'Follow-ups due' : leadFilter === 'active' ? 'Active leads' : leadFilter === 'all' ? 'All leads' : leadFilter, list.length,
+      shown.map(leadRow).join('') || '<div class="empty">' + (leadFilter === 'due' ? 'No follow-ups due. 🎉' : 'Nothing here.') + '</div>') +
+      (list.length > shown.length ? '<p class="note">Showing the top 100. Search to narrow it down.</p>' : '');
+    const due = allLeads().filter(leadDue).length;
+    $('pipeDot').hidden = !due; $('pipeDot').textContent = due;
+  }
+
+  function openLead(row) {
+    const l = allLeads().find((x) => x.row === Number(row)); if (!l) return;
+    const edit = canShow('pipeline_edit'), conv = edit && canShow('shows_edit');
+    const fd = (v) => (/^\d{4}-\d{2}-\d{2}/.test(v || '') ? dayLabel(toDate(v)) : v);
+    const kv = [['Show date', l.date ? (dayLabel(toDate(l.date)) || l.date) : ''], ['Other acts', l.others], ['City', l.city], ['Tier', l.tier], ['Capacity', l.capacity],
+      ['Fit', l.fit ? l.fit + (l.fitNotes ? ' · ' + l.fitNotes : '') : l.fitNotes], ['Promoter', l.promoter], ['Contact', l.contact],
+      ['Touches', l.touches || ''], ['First pitched', fd(l.firstPitched)], ['Last contacted', fd(l.lastContacted)], ['Next follow-up', fd(l.nextFollowUp)]].filter((x) => x[1]);
+    let h = '<div id="leadSheet"><h3>' + esc((l.headliner || 'Show') + (l.venue ? ' @ ' + l.venue : '')) + '</h3><div style="margin-bottom:10px">' + leadBadge(l.status) + '</div>' +
+      '<div class="kv">' + kv.map((x) => '<div class="k">' + esc(x[0]) + '</div><div class="v">' + esc(x[1]) + '</div>').join('') +
+      (l.email ? '<div class="k">Email</div><div class="v"><a style="color:var(--blue)" href="mailto:' + esc(l.email) + '">' + esc(l.email) + '</a></div>' : '') +
+      (l.sourceUrl ? '<div class="k">Source</div><div class="v">' + linkify(l.sourceUrl) + '</div>' : '') + '</div>' +
+      (l.notes ? '<div class="card" style="white-space:pre-wrap;font-size:14px"><h2>Notes</h2>' + esc(l.notes) + '</div>' : '');
+    if (edit) {
+      const st = (leadsData.stages || []);
+      h += '<label class="f">Status</label><select id="ldStatus">' + st.map((s) => '<option' + (s === l.status ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select>' +
+        '<label class="f">Next follow-up</label><input type="date" id="ldNext" value="' + esc(/^\d{4}-\d{2}-\d{2}/.test(l.nextFollowUp) ? l.nextFollowUp.slice(0, 10) : '') + '">' +
+        '<label class="f"><input type="checkbox" id="ldTouched"> I contacted them today (adds a touch)</label>' +
+        '<label class="f" style="display:block;margin-top:8px">Add a note (optional)</label><input type="text" id="ldNote">' +
+        '<div class="err" id="ldErr"></div><button class="btn" id="ldSave">Save</button>';
+      if (conv) h += '<div class="card"><h2>Turn into a show</h2><p class="sub">Adds it to the Shows tab' + (l.date ? '' : ' (needs a show date in the Leads sheet first)') + ' and marks the lead.</p>' +
+        '<div class="row"><div style="flex:1"><label class="f">As</label><select id="ldAs"><option>Confirmed</option><option>Tentative</option></select></div>' +
+        '<div style="flex:1"><label class="f">Set time (optional)</label><input type="time" id="ldStart"></div></div>' +
+        '<label class="f"><input type="checkbox" id="ldCal" checked> Add to the band calendar</label>' +
+        '<button class="btn ghost" id="ldConvert" style="margin-top:8px"' + (/^\d{4}-\d{2}-\d{2}$/.test(l.date) ? '' : ' disabled') + '>Add to Shows</button></div>';
+    } else h += '<p class="note">Garrett has pipeline editing turned off for members.</p>';
+    h += '<button class="btn ghost" id="ldClose" style="margin-top:12px">Close</button></div>';
+    openSheet(h);
+    $('ldClose').onclick = closeSheet;
+    if (!edit) return;
+    $('ldSave').onclick = async () => {
+      const p = { row: l.row };
+      if ($('ldStatus').value !== l.status) p.status = $('ldStatus').value;
+      const nx = $('ldNext').value, oldNx = /^\d{4}-\d{2}-\d{2}/.test(l.nextFollowUp) ? l.nextFollowUp.slice(0, 10) : l.nextFollowUp || '';
+      if (nx !== oldNx) p.nextFollowUp = nx;
+      if ($('ldTouched').checked) p.lastContacted = ymd(new Date());
+      if ($('ldNote').value.trim()) p.note = $('ldNote').value.trim();
+      if (Object.keys(p).length === 1) { toast('Nothing changed'); return; }
+      const b = $('ldSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try { await call('tdSaveLead', [p]); closeSheet(); toast('Lead saved'); loadLeads(); }
+      catch (er) { if (handleAuthError(er)) return; $('ldErr').textContent = er.message; b.disabled = false; b.textContent = 'Save'; }
+    };
+    if ($('ldConvert')) $('ldConvert').onclick = async () => {
+      const b = $('ldConvert'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try { await call('tdLeadToShow', [l.row, $('ldAs').value, $('ldCal').checked, $('ldStart').value]); closeSheet(); toast('Added to Shows'); loadLeads(); showsData && loadShows(true); }
+      catch (er) { if (handleAuthError(er)) return; $('ldErr').textContent = er.message; b.disabled = false; b.textContent = 'Add to Shows'; }
+    };
+  }
+
+  $('showsSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setShowsView(b.dataset.v); });
+  $('pipeChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; leadFilter = c.dataset.f; renderLeads(); });
+  $('pipeSearch').addEventListener('input', (e) => { leadQuery = e.target.value; renderLeads(); });
+  $('pipeList').addEventListener('click', (e) => { const r = e.target.closest('[data-lead]'); if (r) openLead(r.dataset.lead); });
+
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
   // Band list: tdTasks -> {tasks:[]}, fields id, title, details, assignee, assignees[], due, status, priority, area, canEdit, mine
@@ -1773,11 +1893,11 @@
   // ---------- wire up ----------
   $('loginBtn').onclick = doLogin;
   $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? loadShows() : loadHome());
+  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : loadShows()) : loadHome());
   $('menuBtn').onclick = () => { if (confirm('Sign out on this phone?')) signOut(); };
   $('openFull').onclick = () => { window.open(API_URL + '?k=' + encodeURIComponent(session.key), '_blank'); };
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => goTab(b.dataset.tab); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? loadShows() : loadHome()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : loadShows()) : loadHome()); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
