@@ -158,6 +158,11 @@
       <button data-v="gigs" class="on">Gigs</button>
       <button data-v="inv">Invoices</button>
       <button data-v="led">Ledger</button>
+      <button data-v="tax">Tax</button>
+    </div>
+    <div id="taxView" hidden>
+      <div id="taxErr" class="err"></div>
+      <div id="taxBody"></div>
     </div>
     <div id="ledView" hidden>
       <div id="ledSummary"></div>
@@ -367,7 +372,7 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; musicData = null; merchData = null; contentData = null; bandCan = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
     $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
@@ -403,14 +408,15 @@
     try {
       let data;
       if (isAdmin()) {
-        const r = await batch([{ fn: 'getTax' }, { fn: 'getGigs' }]);
-        data = { kind: 'admin', tax: r[0].ok ? r[0].data : null, gigs: r[1].ok ? r[1].data : null, errors: r.filter((x) => !x.ok).map((x) => x.error) };
+        const r = await batch([{ fn: 'getTax' }, { fn: 'getGigs' }, { fn: 'getMoney' }, { fn: 'getTasks' }, { fn: 'getInbox' }, { fn: 'getHealth' }, { fn: 'getSystem' }, { fn: 'getInvoices' }]);
+        const v = (i) => (r[i].ok ? r[i].data : null);
+        data = { kind: 'admin', tax: v(0), gigs: v(1), money: v(2), tasks: v(3), inbox: v(4), health: v(5), system: v(6), invoices: v(7), errors: r.filter((x) => !x.ok).map((x) => x.error) };
       } else {
         const r = await batch([{ fn: 'tdBoot' }, { fn: 'tdShows' }]);
         data = { kind: 'member', boot: r[0].ok ? r[0].data : null, shows: r[1].ok ? r[1].data : null, errors: r.filter((x) => !x.ok).map((x) => x.error) };
       }
       renderHome(data);
-      if (isAdmin()) w9Load();
+      if (isAdmin()) { w9Load(); loadReports(); }
       store.set(CACHE, { who: session.name, at: Date.now(), data });
       $('stale').textContent = 'Updated just now';
       if (data.errors.length) $('homeErr').textContent = 'Some sections didn’t load: ' + data.errors.join('; ');
@@ -424,27 +430,42 @@
   $('content').addEventListener('click', (e) => { const c = e.target.closest('[data-go]'); if (c) goTab(c.dataset.go); });
 
   function renderAdmin(d) {
-    let h = '';
-    const t = d.tax;
-    if (t) {
-      h += '<div class="card"><h2>' + esc(t.year || '') + ' so far</h2><div class="stats">' +
-        stat(money(t.income), 'Income', 'pos') + stat(money(t.expenses), 'Expenses', '') +
-        stat(money(t.net), 'Net', (t.net || 0) >= 0 ? 'pos' : 'neg') + '</div></div>';
-    }
-    const gigs = (d.gigs && d.gigs.gigs) || [];
-    const today = startOfToday();
-    const owedGigs = gigs.filter((g) => (Number(g.owed) || 0) > 0 && (toDate(g.date) || today) <= today)
-      .sort((a, b) => (toDate(a.date) || 0) - (toDate(b.date) || 0));
-    const owedTotal = owedGigs.reduce((s, g) => s + (Number(g.owed) || 0), 0);
-    h += '<div class="card" data-go="gigs" style="cursor:pointer"><h2><span>Owed to you</span><span>Gigs ›</span></h2><div class="big ' + (owedTotal ? 'warn' : '') + '">' + money(owedTotal) + '</div>' +
-      (owedGigs.length ? '<ul class="list" style="margin-top:8px">' + owedGigs.slice(0, 8).map((g) =>
-        li(g.title || g.client, dayLabel(toDate(g.date)) + (g.client ? ' · ' + g.client : ''), money(g.owed), 'warn')).join('') + '</ul>'
-        : '<div class="empty" style="margin-top:6px">Nothing outstanding.</div>') + '</div>';
-    const upcoming = gigs.filter((g) => { const dt = toDate(g.date); return dt && dt >= today; })
-      .sort((a, b) => toDate(a.date) - toDate(b.date)).slice(0, 8);
-    h += '<div class="card"><h2>Upcoming gigs</h2>' + (upcoming.length ? '<ul class="list">' + upcoming.map((g) =>
-      li(g.title || g.client, dayLabel(toDate(g.date)) + (g.start ? ' · ' + g.start : '') + (g.location ? ' · ' + g.location : ''),
-        g.pay ? money(g.pay) : '', '')).join('') + '</ul>' : '<div class="empty">No upcoming gigs.</div>') + '</div>';
+    if (d.health) X.health = d.health; if (d.system) X.system = d.system; if (d.tax) X.tax = X.tax || d.tax; if (d.inbox) X.inbox = d.inbox;
+    const t = ymd(new Date()), G = (d.gigs && d.gigs.gigs) || [];
+    const next = G.filter((g) => g.status === 'Upcoming' || g.status === 'Today').sort((a, b) => a.date.localeCompare(b.date));
+    const owedGigs = G.filter(gOwed), noPay = owedGigs.filter((g) => !g.pay).length;
+    const owedAmt = owedGigs.reduce((s2, g) => s2 + gOwedAmt(g), 0) + (Array.isArray(d.invoices) ? d.invoices : []).filter((x) => x.status === 'Sent').reduce((s2, x) => s2 + (Number(x.total) || 0), 0);
+    const mm = (d.money && d.money.months && d.money.months[d.money.currentMonth]) || {};
+    let inc = 0, exp = 0; Object.keys(mm).forEach((k) => { inc += Number(mm[k].inc) || 0; exp += Number(mm[k].exp) || 0; });
+    const tasks = (d.tasks && d.tasks.open) || [], overdue = tasks.filter((x) => x.due && x.due < t).length, dueWeek = tasks.filter((x) => x.due && x.due >= t && daysUntil(x.due) <= 7).length;
+    const issues = ((d.health && d.health.checks) || []).filter((c) => ['bad', 'warn', 'unknown'].indexOf(c.status) > -1);
+    const T = d.tax, nx = T ? (T.deadlines || []).find((x) => x.date >= t) : null;
+    const taxGap = T ? Math.max(0, T.net) * T.taxPct / 100 - T.setAsideTotal : 0;
+    const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+    const att = [];
+    const ai = (k, title, meta, cls) => '<div class="task" data-attn="' + k + '" style="cursor:pointer"><div class="li-main"><div class="t ' + (cls || '') + '">' + esc(title) + '</div>' + (meta ? '<div class="m">' + esc(meta) + '</div>' : '') + '</div></div>';
+    if (owedGigs.length) att.push(ai('owed', owedGigs.length + ' gig' + (owedGigs.length > 1 ? 's' : '') + ' not paid yet', (noPay ? noPay + ' still need a pay amount · ' : '') + 'tap to review'));
+    if (d.money && d.money.flagged) att.push(ai('flags', d.money.flagged + ' Ledger review flag' + (d.money.flagged > 1 ? 's' : ''), 'open in the Ledger'));
+    if (overdue) att.push(ai('tasks', overdue + ' overdue task' + (overdue > 1 ? 's' : ''), '', 'neg'));
+    if ((d.inbox || []).length) att.push(ai('inbox', d.inbox.length + ' Claude Inbox item' + (d.inbox.length > 1 ? 's' : '') + ' waiting', ''));
+    const ac = d.system && d.system.counts;
+    if (ac && (ac.high + ac.medium)) att.push(ai('system', 'System check: ' + [ac.high ? ac.high + ' high' : '', ac.medium ? ac.medium + ' medium' : ''].filter(Boolean).join(', '), 'from the Systems Auditor ' + relTime(d.system.auditAt), ac.high ? 'neg' : ''));
+    issues.forEach((c) => att.push(ai('health', c.name, c.detail || '')));
+    const n0 = next[0];
+    const kpi = (k, l, v, s2, cls, style) => '<div class="card" data-attn="' + k + '" style="margin:0;cursor:pointer"><div class="note">' + esc(l) + '</div><div class="stat"><div class="v ' + (cls || '') + '"' + (style ? ' style="' + style + '"' : '') + '>' + esc(v) + '</div></div><div class="note">' + esc(s2) + '</div></div>';
+    let h = '<div class="sub" style="margin:-2px 0 8px">' + esc(hello) + ' · ' + esc(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })) + '</div>';
+    h += '<div class="card"' + (n0 ? ' data-homegig="' + esc(n0.id) + '"' : ' data-attn="owed"') + ' style="cursor:pointer"><h2>Next gig</h2>' + (n0 ? '<div class="big" style="font-size:22px">' + esc(n0.title) + '</div><div class="sub">' +
+      esc((n0.date === t ? 'Today' : daysUntil(n0.date) === 1 ? 'Tomorrow' : dL(n0.date) + ' · in ' + daysUntil(n0.date) + ' days') + (n0.start ? ' · ' + t12(n0.start) : '') + (n0.location ? ' · ' + n0.location.split(',')[0] : '')) + '</div>' : '<div class="empty">Nothing on the calendar.</div>') + '</div>';
+    h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0">' +
+      kpi('owed', 'Owed to you', money(owedAmt), owedGigs.length + ' gig' + (owedGigs.length === 1 ? '' : 's') + (noPay ? ' · ' + noPay + ' no pay set' : ''), '', owedAmt ? 'color:var(--amber)' : '') +
+      kpi('money', 'Net this month', money(inc - exp), money(inc) + ' in · ' + money(exp) + ' out', inc - exp < 0 ? 'neg' : 'pos') +
+      kpi('tax', 'Next tax payment', nx ? dL(nx.date) : '—', (nx ? nx.q + ' · in ' + daysUntil(nx.date) + ' days' : 'Tax Center') + (taxGap > 0 ? ' · ' + money(taxGap) + ' to set aside' : '')) +
+      kpi('tasks', 'Tasks', String(tasks.length), (overdue ? overdue + ' overdue · ' : '') + dueWeek + ' due this week', overdue ? 'neg' : '') + '</div>';
+    h += card('Needs attention', att.length, att.join('') || '<div class="empty">All caught up. 🤘</div>');
+    h += '<div class="card"><h2>Reports</h2><div id="homeReports">' + reportsHome() + '</div></div>';
+    h += card('Coming up', Math.min(4, next.length), next.slice(0, 4).map((g) => '<div class="task" data-homegig="' + esc(g.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(g.title) + '</div><div class="m"><span>' + esc(dL(g.date) + (g.start ? ' · ' + t12(g.start) : '')) + '</span>' + (g.client ? '<span>' + esc(g.client) + '</span>' : '') + (g.location ? '<span>' + esc(g.location.split(',')[0]) + '</span>' : '') + '</div></div><div class="li-right">' + (g.pay ? esc(money(g.pay)) : '') + '</div></div>').join('') || '<div class="empty">No upcoming gigs.</div>');
+    h += '<div class="card" data-attn="health" style="cursor:pointer"><h2>Automations</h2>' + healthList(false) + '</div>';
+    h += '<div class="row" style="flex-wrap:wrap"><button class="btn ghost small" data-hx="system">System check &amp; change log</button><button class="btn ghost small" data-hx="sendSummary">Email me this week’s summary</button><button class="btn ghost small" data-hx="settings">Settings</button></div>';
     h += '<div id="w9Card"></div>';
     return h;
   }
@@ -491,7 +512,7 @@
       const r = await batch([{ fn: 'getGigs' }, { fn: 'getBootstrap' }]);
       if (!r[0].ok) throw new Error(r[0].error);
       const g = r[0].data, b = r[1].ok ? r[1].data : {};
-      gigsData = { gigs: g.gigs || [], roles: g.roles || [], clients: g.clients || [], divisions: b.divisions || [],
+      gigsData = { gigs: g.gigs || [], hidden: g.hidden || [], usedRows: g.usedRows || {}, colors: g.colors || [], sync: g.sync || {}, roles: g.roles || [], clients: g.clients || [], divisions: b.divisions || [],
         methods: b.methods || [], categories: b.categories || [], divInfo: b.divInfo || {}, at: Date.now() };
       store.set(GCACHE, { who: session.name, data: gigsData });
       $('gigsStale').textContent = 'Updated just now';
@@ -525,16 +546,24 @@
       '<div class="big ' + (total ? 'warn' : '') + '">' + money(total) + '</div>' +
       (rows ? '<ul class="list" style="margin-top:8px">' + rows + '</ul>' : '<div class="empty" style="margin-top:6px">Everyone’s paid up.</div>') + '</div>';
 
-    const chips = [['upcoming', 'Upcoming'], ['owed', 'Owed'], ['paid', 'Paid'], ['past', 'All past']];
+    const chips = [['upcoming', 'Upcoming'], ['owed', 'Owed'], ['cal', 'Calendar'], ['clients', 'Clients'], ['paid', 'Paid'], ['past', 'All past']].concat((gigsData && (gigsData.hidden || []).length) ? [['removed', 'Removed (' + gigsData.hidden.length + ')']] : []);
+    if (!chips.some((c) => c[0] === gigFilter)) gigFilter = 'upcoming';
     $('gigChips').innerHTML = chips.map(([k, l]) => '<button class="chip' + (k === gigFilter ? ' on' : '') + '" data-f="' + k + '">' + l + '</button>').join('');
 
+    const sync = (gigsData && gigsData.sync) || {};
+    const notice = sync.error ? '<div class="tip">Couldn’t read your calendar: ' + esc(sync.error) + '</div>' : '';
+    if (gigFilter === 'cal') { $('gigList').innerHTML = notice + gigCalendar(); return; }
+    if (gigFilter === 'clients') { $('gigList').innerHTML = notice + clientView(); return; }
+    if (gigFilter === 'removed') { $('gigList').innerHTML = notice + removedView(); return; }
     let list;
     if (gigFilter === 'upcoming') list = gigs.filter((g) => !isPast(g)).sort((a, b) => (gigDate(a) || 0) - (gigDate(b) || 0));
     else if (gigFilter === 'owed') list = owed.slice().sort((a, b) => (gigDate(a) || 0) - (gigDate(b) || 0));
     else if (gigFilter === 'paid') list = gigs.filter((g) => g.status === 'Paid').sort((a, b) => (gigDate(b) || 0) - (gigDate(a) || 0));
     else list = gigs.filter(isPast).sort((a, b) => (gigDate(b) || 0) - (gigDate(a) || 0));
     const label = chips.find((c) => c[0] === gigFilter)[1];
-    $('gigList').innerHTML = card(label, list.length, list.length ? list.map(gigRow).join('') : '<div class="empty">Nothing here.</div>');
+    const withSugg = gigs.filter((g) => g.suggest && g.suggest.length).length;
+    $('gigList').innerHTML = notice + (gigFilter === 'owed' ? '<div class="row" style="margin:4px 0 8px"><div class="note" style="flex:1">Match looks in the Ledger for income that lines up with each gig’s date, client and venue.</div><button class="btn small" data-gx="match">Match payments' + (withSugg ? ' (' + withSugg + ')' : '') + '</button></div>' : '') +
+      card(label, list.length, list.length ? list.map(gigRow).join('') : '<div class="empty">Nothing here.</div>');
   }
 
   function statusBadge(g) {
@@ -567,10 +596,13 @@
       (g.invoice ? '<div class="note">Invoice ' + esc(g.invoice) + '</div>' : '') +
       (pays.length ? '<div class="note">Payments: ' + pays.join('; ') + '</div>' : '') +
       '<div class="row" style="margin:12px 0">' +
-      (g.status !== 'Paid' ? '<button class="btn" id="gPay">Mark paid</button>' : '') +
+      (g.status !== 'Paid' && !(g.status === 'Upcoming' || g.status === 'Today') ? '<button class="btn" id="gPay">' + ((g.payments || []).length ? 'Record another payment' : 'Record payment') + '</button>' : '') +
       '<button class="btn ghost" id="gEdit">Edit details</button></div>' +
       (!g.invoice ? '<button class="btn ghost" id="gInv" style="margin-bottom:8px">Make invoice from this gig</button>' : '') +
       '<div id="gForm"></div><div class="err" id="gErr"></div>' +
+      (g.onCal === 'No' ? '<p class="note neg">Removed from your calendar</p>' : '') +
+      (g.paidDate ? '<p class="note">Date paid: ' + esc(dL(g.paidDate)) + (g.datePaid ? '' : ' (Ledger date)') + '</p>' : '') +
+      '<div id="gxBlocks">' + gigExtraBlocks(g) + '</div>' +
       '<button class="btn ghost" id="gClose" style="margin-top:6px">Close</button>';
     openSheet(h);
     $('gClose').onclick = closeSheet;
@@ -619,6 +651,8 @@
       '<div style="flex:1"><label class="f">Division</label><select id="fDiv">' + divs.map((d) => opt(d, g.division || 'SG Productions')).join('') + '</select></div></div>' +
       '<div class="row"><div style="flex:1"><label class="f">Pay</label><input type="text" inputmode="decimal" id="fPay" value="' + esc(g.pay || '') + '"></div>' +
       '<div style="flex:1"><label class="f">Hours</label><input type="text" inputmode="decimal" id="fHours" value="' + esc(g.hours || '') + '"></div></div>' +
+      '<label class="f">Date paid (day the money arrived)</label><input type="date" id="fDatePaid" value="' + esc(g.datePaid || '') + '">' +
+      '<p class="note" style="margin-top:-4px">' + (g.datePaid ? 'Overrides the Ledger date.' : g.paidDate ? 'Using Ledger date ' + esc(dL(g.paidDate)) + '. Set this if the money came later.' : 'Leave blank until you’re paid.') + '</p>' +
       '<label class="f">Notes</label><textarea id="fNotes">' + esc(g.notes || '') + '</textarea>' +
       '<p class="note">Date and time come from the calendar event. Change those in Google Calendar.</p>' +
       '<button class="btn" id="fSave">Save changes</button>';
@@ -626,7 +660,7 @@
       const btn = $('fSave'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Saving…';
       try {
         await call('saveGig', [{ id: g.id, client: $('fClient').value.trim(), role: $('fRole').value, division: $('fDiv').value,
-          pay: numOrBlank($('fPay').value), hours: numOrBlank($('fHours').value), notes: $('fNotes').value.trim(), datePaid: g.datePaid || '' }]);
+          pay: numOrBlank($('fPay').value), hours: numOrBlank($('fHours').value), notes: $('fNotes').value.trim(), datePaid: $('fDatePaid').value }]);
         closeSheet(); toast('Gig updated'); await loadGigs();
       } catch (e) { if (handleAuthError(e)) return; $('gErr').textContent = e.message; btn.disabled = false; btn.textContent = 'Save changes'; }
     };
@@ -672,7 +706,7 @@
 
   $('gigList').addEventListener('click', (e) => { const r = e.target.closest('[data-gig]'); if (r) openGig(r.dataset.gig); });
   $('gigChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; gigFilter = c.dataset.f; renderGigs(); });
-  $('addGig').onclick = () => (moneyView === 'inv' ? invoiceForm(null, null) : moneyView === 'led' ? ledgerForm() : openAddGig());
+  $('addGig').onclick = () => (moneyView === 'inv' ? invoiceForm(null, null) : moneyView === 'led' ? ledgerForm() : moneyView === 'tax' ? setAsideForm() : openAddGig());
 
   // ================= INVOICES (admin, inside the Gigs tab) =================
   // getInvoices -> [{number, date, division, client, contact, address, emailPhone, venue, location, eventDate,
@@ -686,8 +720,9 @@
   function setMoneyView(v) {
     moneyView = v;
     $('moneySeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv'; $('ledView').hidden = v !== 'led';
-    $('gigsTitle').textContent = v === 'inv' ? 'Invoices' : v === 'led' ? 'Ledger' : 'Gigs';
+    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv'; $('ledView').hidden = v !== 'led'; $('taxView').hidden = v !== 'tax';
+    $('gigsTitle').textContent = v === 'inv' ? 'Invoices' : v === 'led' ? 'Ledger' : v === 'tax' ? 'Tax Center' : 'Gigs';
+    if (v === 'tax') loadTax();
     if (v === 'inv') loadInvoices();
     if (v === 'led') loadLedger();
   }
@@ -1859,6 +1894,342 @@
     }
   });
 
+  // ================= LLC EXTRAS (phase 8a): reports, health, system, settings, tax center, inbox =================
+  // getReports -> [{id,subject,kind,date,unread,preview}]   getReport(id) -> {id,subject,kind,date,body,link}
+  // getHealth -> {checks:[{name,status('ok'|'warn'|'bad'|'unknown'),detail,last,cadence}], checkedAt}
+  // getSystem -> {audit:[{severity,area,status,finding,where,keyed,key,queued,quick}], log:[{when,source,action,details}], auditAt, nextAudit, counts{high,medium,low}}
+  // scRecheck(key) -> {state,detail}   getSummarySettings -> {on,to}   setSummaryOn(on) -> {on}   sendSummaryNow -> {to}   setGigColors([c])
+  // getTax(year) -> {year,income,contra,expenses,meals,homeOffice,carTruck,equipment,net,seTax,miles,mileageDed,lines[],contractors[],payers[],threshold,setAside[],setAsideTotal,deadlines[{q,date}],taxPct}
+  // setTaxPct(pct)  addSetAside({date,amount,note})   getInbox -> [{row,details,who,type,division,due,timestamp,status,notes,files}]  acceptInbox(row, task) -> id   deleteTask(id)
+  const X = { reports: null, reportsErr: '', health: null, system: null, tax: null, taxYear: null, inbox: null };
+  const relTime = (iso) => { const d = new Date(iso); if (isNaN(d)) return String(iso || ''); const s = (Date.now() - d) / 1000;
+    if (s < 60) return 'just now'; if (s < 3600) return Math.round(s / 60) + 'm ago'; if (s < 86400) return Math.round(s / 3600) + 'h ago'; if (s < 86400 * 7) return Math.round(s / 86400) + 'd ago';
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+  const daysUntil = (iso) => { const d = toDate(iso); return d ? Math.round((d - startOfToday()) / 864e5) : null; };
+  const dL = (iso) => dayLabel(toDate(iso)) || iso || '';
+  const linkText = (s) => esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--blue)">$1</a>');
+  const REPORT_COLORS = { 'TD Booking': '#e0533d', 'TD Weekly': '#d98a2b', 'TD Monthly': '#b86bd6', 'SG Ledger': '#3fa66b', 'TD Industry': '#4a8fe0', 'SG Summary': '#8a8f98', 'Report': '#8a8f98' };
+  const COLOR_NAMES = { '1': 'Lavender', '2': 'Sage', '3': 'Grape', '4': 'Flamingo', '5': 'Banana', '6': 'Tangerine', '7': 'Peacock', '8': 'Graphite', '9': 'Blueberry', '10': 'Basil', '11': 'Tomato (red)', 'default': 'Calendar default color' };
+  const HCOL = { ok: 'var(--green)', warn: 'var(--amber)', bad: 'var(--red)', unknown: '#666' };
+  const gOwed = (g) => g.status === 'Unpaid' || g.status === 'Invoiced' || g.status === 'Partial';
+  const gOwedAmt = (g) => g.owed != null ? Number(g.owed) || 0 : Number(g.pay) || 0;
+
+  async function loadReports() {
+    try { const r = await call('getReports'); X.reports = Array.isArray(r) ? r : []; X.reportsErr = ''; }
+    catch (e) { if (handleAuthError(e)) return; X.reportsErr = e.message; X.reports = X.reports || []; }
+    const el = $('homeReports'); if (el) el.innerHTML = reportsHome();
+  }
+  function reportRow(r) {
+    const c = REPORT_COLORS[r.kind] || '#8a8f98';
+    return '<div class="task" data-report="' + esc(r.id) + '" style="cursor:pointer"><div class="li-main"><div class="m" style="margin:0"><span class="badge" style="border-color:' + c + '55;color:' + c + '">' + esc(r.kind) + '</span><span style="margin-left:auto">' + esc(relTime(r.date)) + '</span></div>' +
+      '<div class="t" style="margin-top:4px">' + (r.unread ? '● ' : '') + esc(r.subject) + '</div>' + (r.preview ? '<div class="m">' + esc(r.preview) + '</div>' : '') + '</div></div>';
+  }
+  function reportsHome() {
+    if (X.reportsErr && !(X.reports || []).length) return '<div class="empty">Couldn’t read your report emails: ' + esc(X.reportsErr) + '</div>';
+    if (!X.reports) return '<div class="empty">Loading reports…</div>';
+    if (!X.reports.length) return '<div class="empty">No reports in the last 120 days.</div>';
+    return X.reports.slice(0, 3).map(reportRow).join('') + '<button class="btn ghost small" data-hx="reports" style="margin-top:8px">All reports (' + X.reports.length + ')</button>';
+  }
+  function reportsSheet(kind) {
+    const R = X.reports || [], kinds = [...new Set(R.map((r) => r.kind))], list = kind ? R.filter((r) => r.kind === kind) : R;
+    openSheet('<div id="hxSheet"><h3>Reports</h3><div class="chips">' + '<button class="chip' + (!kind ? ' on' : '') + '" data-hx="reports">All</button>' +
+      kinds.map((k) => '<button class="chip' + (k === kind ? ' on' : '') + '" data-hx="reports" data-kind="' + esc(k) + '">' + esc(k) + '</button>').join('') + '</div>' +
+      '<div class="card">' + (list.map(reportRow).join('') || '<div class="empty">None.</div>') + '</div><button class="btn ghost" data-hx="close">Close</button></div>');
+  }
+  async function openReport(id) {
+    openSheet('<div id="hxSheet"><div class="empty">Opening report…</div></div>');
+    let r;
+    try { r = await call('getReport', [id]); }
+    catch (e) { if (handleAuthError(e)) return; openSheet('<div id="hxSheet"><div class="err">' + esc(e.message) + '</div><button class="btn ghost" data-hx="reports">Back</button></div>'); return; }
+    const c = REPORT_COLORS[r.kind] || '#8a8f98';
+    openSheet('<div id="hxSheet"><div class="m" style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)"><span class="badge" style="border-color:' + c + '55;color:' + c + '">' + esc(r.kind) + '</span>' +
+      esc(new Date(r.date).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</div>' +
+      '<h3 style="margin-top:8px">' + esc(r.subject) + '</h3><div style="white-space:pre-wrap;word-break:break-word;font-size:13.5px;line-height:1.5">' + linkText(String(r.body || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n')) + '</div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn ghost" data-hx="reports">All reports</button>' + (r.link ? '<a class="btn ghost" style="text-decoration:none" href="' + esc(r.link) + '" target="_blank" rel="noopener">Open in Gmail</a>' : '') + '</div>' +
+      '<button class="btn ghost" data-hx="close" style="margin-top:10px">Close</button></div>');
+  }
+
+  function healthList(full) {
+    if (!X.health) return '<div class="empty">Checking…</div>';
+    return (X.health.checks || []).map((c) => '<div class="task" style="padding:8px 0"><span style="flex:none;width:10px;height:10px;border-radius:50%;margin-top:6px;background:' + (HCOL[c.status] || '#666') + '"></span>' +
+      '<div class="li-main"><div class="t">' + esc(c.name) + '</div><div class="m">' + esc((c.detail || '') + (c.last ? ' · ' + relTime(c.last) : '')) + (full && c.cadence ? '<br>' + esc(c.cadence) : '') + '</div></div></div>').join('') || '<div class="empty">No automations to check.</div>';
+  }
+  function healthSheet() {
+    openSheet('<div id="hxSheet"><h3>Automation health</h3><p class="note">Read from the logs your scheduled tasks write. Checked ' + esc(X.health ? relTime(X.health.checkedAt) : '') + '.</p>' +
+      '<div class="card">' + healthList(true) + '</div><div class="m" style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)">' +
+      [['ok', 'OK'], ['warn', 'Running late'], ['bad', 'Needs a look'], ['unknown', 'Can’t tell / off']].map(([k, l]) => '<span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + HCOL[k] + '"></span> ' + l + '</span>').join('') + '</div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn ghost" data-hx="recheckHealth">Check again</button><button class="btn ghost" data-hx="close">Close</button></div></div>');
+  }
+  function systemSheet() {
+    const s = X.system;
+    if (!s) { openSheet('<div id="hxSheet"><div class="empty">Loading…</div></div>'); call('getSystem').then((v) => { X.system = v; if ($('hxSheet')) systemSheet(); }).catch((e) => toast(e.message)); return; }
+    const sevC = { high: '#e0533d', medium: '#d98a2b', low: 'var(--muted)' };
+    openSheet('<div id="hxSheet"><h3>System check</h3><p class="note">' + (s.auditAt ? 'Systems Auditor ran ' + esc(relTime(s.auditAt)) : 'The Systems Auditor hasn’t run yet (7:15 AM and 9:15 PM).') +
+      (s.nextAudit ? ' · next run ' + esc(s.nextAudit) + ' · open findings clear themselves when fixed' : '') + '</p>' +
+      '<div class="card">' + ((s.audit || []).map((f) => '<div class="task"><div class="li-main"><div class="m" style="margin:0 0 4px"><b style="color:' + (sevC[String(f.severity).toLowerCase()] || 'inherit') + '">' + esc(f.severity) + '</b><span>' + esc(f.area) + '</span>' + (f.status ? '<span>' + esc(f.status) + '</span>' : '') + '</div>' +
+        '<div class="t" style="white-space:normal">' + esc(f.finding) + '</div>' + (f.where ? '<div class="m">' + linkText(f.where) + '</div>' : '') +
+        (f.keyed ? '<button class="btn ghost small" style="margin-top:6px" data-hx="scRecheck" data-key="' + esc(f.key) + '"' + (f.queued ? ' disabled' : '') + '>' + (f.queued ? 'Queued for next audit' : f.quick ? 'Recheck now' : 'Ask auditor to recheck') + '</button>' : '') + '</div></div>').join('') || '<div class="empty">No findings.</div>') + '</div>' +
+      '<div class="card"><h2>Change log</h2>' + ((s.log || []).slice(0, 40).map((l) => '<div class="task"><div class="li-main"><div class="m" style="margin:0">' + esc(relTime(l.when)) + ' · ' + esc(l.source) + '</div><div class="t">' + esc(l.action) + '</div>' +
+        (l.details ? '<div class="m">' + esc(String(l.details).slice(0, 200)) + '</div>' : '') + '</div></div>').join('') || '<div class="empty">Nothing logged yet.</div>') + '</div>' +
+      '<div class="row"><button class="btn ghost" data-hx="health">Automation health</button><button class="btn ghost" data-hx="close">Close</button></div></div>');
+  }
+  async function settingsSheet() {
+    openSheet('<div id="hxSheet"><div class="empty">Loading settings…</div></div>');
+    let sum = { on: false, to: '' }, boot = {}, colors = (gigsData && gigsData.colors) || ['11'];
+    try { const r = await batch([{ fn: 'getSummarySettings' }, { fn: 'getBootstrap' }, { fn: 'getMoney' }]); if (r[0].ok) sum = r[0].data || sum; if (r[1].ok) boot = r[1].data || {}; if (r[2].ok && r[2].data) boot.taxPct = r[2].data.taxPct != null ? r[2].data.taxPct : boot.taxPct; }
+    catch (e) { if (handleAuthError(e)) return; }
+    if (!$('hxSheet')) return;
+    const L = boot.links || {};
+    const link = (u, t, m) => u ? '<a class="task" style="text-decoration:none;color:inherit" href="' + esc(u) + '" target="_blank" rel="noopener"><div class="li-main"><div class="t">' + esc(t) + '</div><div class="m">' + esc(m) + '</div></div></a>' : '';
+    openSheet('<div id="hxSheet"><h3>Settings</h3>' +
+      '<label class="f">Tax set-aside target (% of net profit)</label><input type="text" inputmode="decimal" id="stTax" value="' + esc(boot.taxPct != null ? boot.taxPct : '') + '">' +
+      '<p class="note" style="margin-top:-4px">A planning number for your tax savings account. Confirm the right rate with your CPA.</p><button class="btn small" data-hx="saveTax">Save</button>' +
+      '<div class="card" style="margin-top:14px"><h2>Gigs</h2><label class="f">Calendar color that marks a gig</label><select id="stColor">' + Object.keys(COLOR_NAMES).map((c) => '<option value="' + c + '"' + (c === String(colors[0]) ? ' selected' : '') + '>' + esc(COLOR_NAMES[c]) + '</option>').join('') + '</select></div>' +
+      '<div class="card"><h2>Weekly summary email</h2><label class="f" style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" id="stSum" style="width:auto"' + (sum.on ? ' checked' : '') + '> Email me a summary every Monday at 8 AM' + (sum.to ? ' (' + esc(sum.to) + ')' : '') + '</label>' +
+      '<div class="row" style="margin-top:8px"><button class="btn ghost small" data-hx="sendSummary">Send one now</button><button class="btn ghost small" data-hx="health">Automation health</button></div></div>' +
+      '<div class="card"><h2>Linked sheets</h2>' + link(L.ledger, 'Stage Garrett LLC Ledger', 'Transactions, Invoices, Recurring Bills, Mileage') + link(L.dash, 'SG Dashboard', 'Tasks, Completed, Gigs, Tax Set-Aside') + link(L.inbox, 'TD - Claude Inbox', 'Form responses') + '</div>' +
+      '<div class="err" id="hxErr"></div><button class="btn ghost" data-hx="close">Close</button></div>');
+    $('stColor').onchange = async (e) => { try { await call('setGigColors', [[e.target.value]]); toast('Gig color saved'); if (gigsData) loadGigs(); } catch (er) { if (handleAuthError(er)) return; toast(er.message); } };
+    $('stSum').onchange = async (e) => { try { const r = await call('setSummaryOn', [e.target.checked]); toast(r && r.on ? 'Weekly summary on (Mondays 8 AM)' : 'Weekly summary off'); X.health = null; } catch (er) { if (handleAuthError(er)) return; toast(er.message); e.target.checked = !e.target.checked; } };
+  }
+
+  // ----- Tax Center (Money tab) -----
+  async function loadTax() {
+    $('taxErr').textContent = '';
+    if (X.tax) renderTax(); else $('taxBody').innerHTML = '<div class="empty">Crunching the numbers…</div>';
+    try { X.tax = await call('getTax', [X.taxYear || null]); renderTax(); }
+    catch (e) { if (handleAuthError(e)) return; $('taxErr').textContent = e.message; }
+  }
+  function renderTax() {
+    const T = X.tax; if (!T) return;
+    const t = ymd(new Date()), yr = new Date().getFullYear();
+    const target = Math.max(0, T.net) * T.taxPct / 100, gap = Math.max(0, target - T.setAsideTotal), pct = target ? Math.min(100, T.setAsideTotal / target * 100) : 100;
+    const nx = (T.deadlines || []).find((d) => d.date >= t), near = T.threshold * 0.75;
+    const income = (T.lines || []).filter((l) => l.type !== 'Expense'), exp = (T.lines || []).filter((l) => l.type === 'Expense');
+    const lineRow = (l) => '<li><div class="li-main"><div class="li-title">' + esc(l.line) + '</div><div class="li-meta">' + esc(l.name) + '</div></div><div class="li-right">' + (l.type === 'Contra-income' ? '−' : '') + esc(money2(l.amount)) + '</div></li>';
+    const tot = (l, v, cls) => '<li><div class="li-main"><div class="li-title">' + l + '</div></div><div class="li-right ' + (cls || '') + '" style="font-weight:700">' + esc(money2(v)) + '</div></li>';
+    const kpi = (l, v, s, cls, extra) => '<div class="card" style="margin:0' + (extra ? ';cursor:pointer" ' + extra : '"') + '><div class="note">' + esc(l) + '</div><div class="stat"><div class="v ' + (cls || '') + '">' + esc(v) + '</div></div><div class="note">' + s + '</div></div>';
+    $('taxBody').innerHTML = '<div class="row" style="margin:4px 0 8px"><div style="flex:1;font-weight:700">Tax year</div><select id="taxYear" style="width:auto;margin:0">' + [yr - 1, yr, yr + 1].map((y) => '<option' + (String(y) === String(T.year) ? ' selected' : '') + '>' + y + '</option>').join('') + '</select></div>' +
+      (nx ? '<div class="card"><h2>Next estimated tax payment</h2><div class="big">' + esc(nx.q) + ' · ' + esc(toDate(nx.date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })) + '</div><div class="' + (daysUntil(nx.date) <= 14 ? 'neg' : 'sub') + '">in ' + daysUntil(nx.date) + ' days</div></div>' : '') +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0">' +
+      kpi('Net profit ' + T.year, money(T.net), esc(money(T.income - T.contra) + ' income · ' + money(T.expenses) + ' expenses'), T.net < 0 ? 'neg' : 'pos') +
+      kpi('Set-aside target', money(target), esc(T.taxPct + '% of net · tap to change'), '', 'data-hx="settings"') +
+      kpi('Set aside so far', money(T.setAsideTotal), '<div style="height:6px;background:#2a2a30;border-radius:3px;margin:4px 0"><i style="display:block;height:6px;border-radius:3px;background:var(--green);width:' + pct + '%"></i></div>' + (gap ? esc(money(gap)) + ' to go' : 'On target ✓'), 'pos') +
+      kpi('Self-employment tax (est.)', money(T.seTax), '15.3% on 92.35% of net') +
+      kpi('Business miles ' + T.year, Number(T.miles || 0).toLocaleString(), esc('≈ ' + money(T.mileageDed) + ' at the IRS rate')) +
+      kpi('Home office (recorded)', money(T.homeOffice), 'deductible share set on Form 8829') + '</div>' +
+      card('Estimated payment dates', (T.deadlines || []).length, '<ul class="list">' + ((T.deadlines || []).map((d) => '<li><div class="li-main"><div class="li-title">' + esc(d.q) + ' · ' + esc(dL(d.date)) + ', ' + d.date.slice(0, 4) + '</div></div><div class="li-right ' + (d === nx ? 'neg' : '') + '" style="font-size:13px">' +
+        (d.date < t ? 'passed' : d === nx ? 'next' : 'in ' + daysUntil(d.date) + ' days') + '</div></li>').join('') || '<li><div class="empty">No dates on file for this year.</div></li>') + '</ul><p class="note">Federal Form 1040-ES dates. Kansas has its own estimates; confirm with your CPA.</p>') +
+      card('Set-aside log', (T.setAside || []).length, ((T.setAside || []).slice().reverse().map((s) => '<div class="task"><div class="li-main"><div class="t">' + esc(money2(s.amount)) + '</div><div class="m">' + esc(dL(s.date) + (s.note ? ' · ' + s.note : '')) + '</div></div></div>').join('') || '<div class="empty">Log each transfer to your tax savings account with +.</div>')) +
+      card('Schedule C so far', '', '<ul class="list">' + income.map(lineRow).join('') + tot('Gross income', T.income - T.contra) + exp.map(lineRow).join('') + tot('Total expenses', T.expenses) +
+        (T.meals ? '<li><div class="li-main"><div class="li-meta">Less 50% of meals</div></div><div class="li-right note">−' + esc(money2(T.meals / 2)) + '</div></li>' : '') + tot('Net profit', T.net, T.net < 0 ? 'neg' : 'pos') + '</ul>' +
+        '<p class="note">From the Ledger’s Sched C Line column.' + (T.equipment ? ' Depreciable equipment (' + esc(money(T.equipment)) + ') is shown at cost; your CPA sets the Line 13 amount.' : '') + (T.carTruck ? '' : ' Mileage isn’t in the Ledger yet; the miles card above estimates it.') + '</p>') +
+      card('1099s you may need to send', '', '<ul class="list">' + ((T.contractors || []).map((c) => '<li><div class="li-main"><div class="li-title">' + esc(c.name) + '</div></div><div class="li-right ' + (c.total >= T.threshold ? 'neg' : c.total >= near ? 'warn' : 'note') + '">' + esc(money2(c.total)) + '</div></li>').join('') || '<li><div class="empty">No Contract Labor paid this year.</div></li>') +
+        '</ul><p class="note">A 1099-NEC is generally needed for each person you pay ' + esc(money(T.threshold)) + '+ in ' + esc(T.year) + '. Red = over, amber = getting close.</p>') +
+      card('1099s to expect', '', '<ul class="list">' + ((T.payers || []).filter((p) => p.total >= T.threshold).map((p) => '<li><div class="li-main"><div class="li-title">' + esc(p.name) + '</div></div><div class="li-right pos">' + esc(money2(p.total)) + '</div></li>').join('') || '<li><div class="empty">No single payer has reached ' + esc(money(T.threshold)) + ' yet.</div></li>') +
+        '</ul><p class="note">Payers at ' + esc(money(T.threshold)) + '+ may send you a 1099-NEC. All income counts either way.</p>') +
+      '<p class="note" style="margin:16px 4px">Estimates from your Ledger to help you plan. Not tax advice; confirm amounts and payments with your CPA.</p>';
+    $('taxYear').onchange = (e) => { X.taxYear = e.target.value; X.tax = null; loadTax(); };
+  }
+  const money2 = (n) => (Number(n) || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+  function setAsideForm() {
+    openSheet('<div id="hxSheet"><h3>Log a tax set-aside</h3><p class="note">Money you moved into your tax savings account.</p>' +
+      '<div class="row"><div style="flex:1"><label class="f">Date</label><input type="date" id="saDate" value="' + ymd(new Date()) + '"></div><div style="flex:1"><label class="f">Amount</label><input type="text" inputmode="decimal" id="saAmt" placeholder="0.00"></div></div>' +
+      '<label class="f">Note</label><input type="text" id="saNote" placeholder="e.g. 25% of Bowery payout"><div class="err" id="hxErr"></div>' +
+      '<div class="row"><button class="btn ghost" data-hx="close">Cancel</button><button class="btn" data-hx="saveSetAside">Save</button></div></div>');
+  }
+
+  $('sheet').addEventListener('click', async (e) => {
+    if (!$('hxSheet')) return;
+    const rp = e.target.closest('[data-report]'); if (rp) { openReport(rp.dataset.report); return; }
+    const b = e.target.closest('[data-hx]'); if (!b) return;
+    await hxAction(b);
+  });
+  async function hxAction(b) {
+    const act = b.dataset.hx;
+    const err = (m) => { if ($('hxErr')) $('hxErr').textContent = m; else toast(m); };
+    if (act === 'close') { closeSheet(); return; }
+    if (act === 'reports') { reportsSheet(b.dataset.kind || ''); return; }
+    if (act === 'health') { if (!X.health) { try { X.health = await call('getHealth'); } catch (er) { if (handleAuthError(er)) return; return err(er.message); } } healthSheet(); return; }
+    if (act === 'system') { systemSheet(); return; }
+    if (act === 'settings') { settingsSheet(); return; }
+    if (act === 'recheckHealth') { b.disabled = true; try { X.health = await call('getHealth'); healthSheet(); if (tab === 'home') loadHome(); } catch (er) { if (handleAuthError(er)) return; b.disabled = false; toast(er.message); } return; }
+    if (act === 'scRecheck') {
+      b.disabled = true; b.textContent = 'Checking…';
+      try { const r = await call('scRecheck', [b.dataset.key]); toast((r.state === 'resolved' ? 'Cleared: ' : r.state === 'failing' ? 'Still failing: ' : '') + (r.detail || ''));
+        X.system = await call('getSystem'); systemSheet(); }
+      catch (er) { if (handleAuthError(er)) return; b.disabled = false; b.textContent = 'Try again'; toast(er.message); }
+      return;
+    }
+    if (act === 'sendSummary') { b.disabled = true; toast('Sending…'); try { const r = await call('sendSummaryNow'); toast('Summary sent to ' + ((r && r.to) || 'you')); } catch (er) { if (handleAuthError(er)) return; toast(er.message); } b.disabled = false; return; }
+    if (act === 'saveTax') {
+      const v = Number(String($('stTax').value).replace(/[%\s]/g, ''));
+      if (isNaN(v) || v < 0 || v > 100) return err('Enter a percent between 0 and 100.');
+      b.disabled = true; try { await call('setTaxPct', [v]); toast('Tax target saved'); X.tax = null; if (moneyView === 'tax') loadTax(); loadHome(); } catch (er) { if (handleAuthError(er)) return; err(er.message); } b.disabled = false; return;
+    }
+    if (act === 'saveSetAside') {
+      const amount = numOrBlank($('saAmt').value); if (!amount) return err('Enter the amount.');
+      b.disabled = true; try { await call('addSetAside', [{ date: $('saDate').value, amount, note: $('saNote').value.trim() }]); closeSheet(); toast('Logged'); X.tax = null; loadTax(); } catch (er) { if (handleAuthError(er)) return; err(er.message); b.disabled = false; }
+    }
+  }
+  $('content').addEventListener('click', (e) => {
+    const g = e.target.closest('[data-homegig]'); if (g) { goTab('gigs'); setTimeout(() => openGig(g.dataset.homegig), 400); return; }
+    const rp = e.target.closest('[data-report]'); if (rp) { openReport(rp.dataset.report); return; }
+    const b = e.target.closest('[data-hx]'); if (b) { hxAction(b); return; }
+    const a = e.target.closest('[data-attn]'); if (!a) return;
+    const k = a.dataset.attn;
+    if (k === 'owed') { gigFilter = 'owed'; goTab('gigs'); setMoneyView('gigs'); }
+    else if (k === 'flags') { goTab('gigs'); setMoneyView('led'); }
+    else if (k === 'tasks') { taskSrc = 'llc'; taskFilter = 'overdue'; goTab('tasks'); }
+    else if (k === 'inbox') { taskSrc = 'llc'; taskFilter = 'inbox'; goTab('tasks'); }
+    else if (k === 'tax') { goTab('gigs'); setMoneyView('tax'); }
+    else if (k === 'money') { goTab('gigs'); setMoneyView('led'); }
+    else if (k === 'system') systemSheet(); else if (k === 'health') hxAction({ dataset: { hx: 'health' } });
+  });
+
+  // ----- Gig extras (phase 8a) -----
+  // removeGig(id, mode 'hide'|'calendar'|'row')  restoreGig(id)  linkGigPayment(id,row)  unlinkGigPayment(id,row)  autoMatchGigs() -> {linked}
+  // logGigMileage(id,{miles,start})  updateGigTrip(id,row,{miles,start,destination})  removeGigTrip(id,row)
+  let gigMonth = null, gigDay = null, ledgerCache = null;
+  const ymOf = (iso) => String(iso || '').slice(0, 7);
+  const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const ymLabel = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); };
+  const daysBetween = (a, b) => { const x = toDate(a), y = toDate(b); return x && y ? Math.round((y - x) / 864e5) : 0; };
+  const SDOT = { Paid: 'var(--green)', Unpaid: 'var(--amber)', Invoiced: 'var(--amber)', Partial: 'var(--blue)', Upcoming: '#9a9aa3', Today: '#9a9aa3' };
+
+  function gigCalendar() {
+    const G = gigsData.gigs, t = ymd(new Date()), ym = gigMonth || ymOf(t);
+    const [y, m] = ym.split('-').map(Number), startDow = new Date(y, m - 1, 1).getDay();
+    const byDay = {}; G.forEach((g) => { (byDay[g.date] = byDay[g.date] || []).push(g); });
+    let cells = ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((x) => '<div style="text-align:center;font-size:11px;color:var(--muted)">' + x + '</div>').join('');
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(y, m - 1, 1 - startDow + i); if (i >= 35 && d.getMonth() !== m - 1) break;
+      const ds = ymd(d), gs = byDay[ds] || [], out = d.getMonth() !== m - 1;
+      cells += '<div data-day="' + ds + '" style="cursor:pointer;min-height:42px;border-radius:8px;padding:3px;text-align:center;' + (ds === gigDay ? 'background:#2b2b31;' : '') + (ds === t ? 'outline:1px solid var(--red);' : '') + (out ? 'opacity:.35;' : '') + '">' +
+        '<div style="font-size:13px">' + d.getDate() + '</div><div>' + gs.map((g) => '<span style="display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 1px;background:' + (SDOT[g.status] || '#9a9aa3') + '"></span>').join('') + '</div></div>';
+    }
+    const mg = G.filter((g) => ymOf(g.date) === ym);
+    const earned = mg.filter((g) => g.status === 'Paid' || g.status === 'Partial').reduce((s, g) => s + (Number(g.paidAmount) || (g.status === 'Paid' ? Number(g.pay) : 0) || 0), 0);
+    const owed = mg.filter(gOwed).reduce((s, g) => s + gOwedAmt(g), 0);
+    const dayList = gigDay ? (byDay[gigDay] || []) : null;
+    return '<div class="card"><div class="row" style="margin-bottom:8px"><button class="icon-btn" data-cal="prev">‹</button><div style="flex:1;text-align:center;font-weight:700">' + esc(ymLabel(ym)) + '</div><button class="icon-btn" data-cal="next">›</button></div>' +
+      '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px">' + cells + '</div>' +
+      '<div class="note" style="margin-top:8px">' + mg.length + ' gigs · <span class="pos">' + esc(money(earned)) + '</span> earned' + (owed ? ' · <span class="warn">' + esc(money(owed)) + ' owed</span>' : '') + '</div></div>' +
+      (dayList ? card(dL(gigDay), dayList.length, dayList.map(gigRow).join('') || '<div class="empty">No gigs this day.</div>') : '');
+  }
+  function clientStats() {
+    const map = {};
+    gigsData.gigs.forEach((g) => {
+      if (g.status === 'Removed' || !g.client) return;
+      const c = map[g.client] = map[g.client] || { name: g.client, gigs: 0, earned: 0, owed: 0, owedCount: 0, pays: [], last: '', next: '', roles: {}, oldestOwed: 0 };
+      if (g.status === 'Upcoming' || g.status === 'Today') { if (!c.next || g.date < c.next) c.next = g.date; return; }
+      c.gigs++; if (g.date > c.last) c.last = g.date; if (g.role) c.roles[g.role] = (c.roles[g.role] || 0) + 1;
+      if (g.status === 'Paid' || g.status === 'Partial') { c.earned += Number(g.paidAmount) || (g.status === 'Paid' ? Number(g.pay) : 0) || 0; if (g.paidDate) c.pays.push(Math.max(0, daysBetween(g.date, g.paidDate))); }
+      if (g.status !== 'Paid') { c.owed += gOwedAmt(g); c.owedCount++; c.oldestOwed = Math.max(c.oldestOwed, daysBetween(g.date, ymd(new Date()))); }
+    });
+    return Object.values(map).map((c) => {
+      c.avgDays = c.pays.length ? Math.round(c.pays.reduce((a, b) => a + b, 0) / c.pays.length) : null;
+      let gr = c.avgDays == null ? 'new' : c.avgDays <= 7 ? 'A' : c.avgDays <= 14 ? 'B' : c.avgDays <= 30 ? 'C' : 'D';
+      if (c.oldestOwed > 30 && gr !== 'new') gr = gr === 'A' ? 'B' : gr === 'B' ? 'C' : 'D';
+      c.grade = gr; c.avgGig = c.pays.length ? c.earned / c.pays.length : 0; return c;
+    }).sort((a, b) => b.earned - a.earned);
+  }
+  function clientView() {
+    const cs = clientStats(), GC = { A: 'var(--green)', B: 'var(--blue)', C: 'var(--amber)', D: 'var(--red)', new: '#9a9aa3' };
+    const noClient = gigsData.gigs.filter((g) => !g.client && g.status !== 'Upcoming' && g.status !== 'Removed').length;
+    return '<p class="note">Grade = how fast they pay: A within a week, B two weeks, C a month, D slower. Money still owed past 30 days drops the grade.</p>' +
+      (noClient ? '<div class="tip">' + noClient + ' worked gig' + (noClient > 1 ? 's have' : ' has') + ' no client set. Open them to add one.</div>' : '') +
+      card('Clients', cs.length, cs.map((c) => '<div class="task"><div style="flex:none;width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:800;border:2px solid ' + GC[c.grade] + ';color:' + GC[c.grade] + ';font-size:' + (c.grade === 'new' ? '11px' : '18px') + '">' + (c.grade === 'new' ? 'NEW' : c.grade) + '</div>' +
+        '<div class="li-main"><div class="t">' + esc(c.name) + '</div><div class="m"><span>' + c.gigs + ' gig' + (c.gigs === 1 ? '' : 's') + '</span>' + (c.avgDays != null ? '<span>pays in ~' + c.avgDays + ' day' + (c.avgDays === 1 ? '' : 's') + '</span>' : '') +
+        (c.avgGig ? '<span>avg ' + esc(money(c.avgGig)) + '</span>' : '') + (c.last ? '<span>last ' + esc(dL(c.last)) + '</span>' : '') + (c.next ? '<span class="badge st">next ' + esc(dL(c.next)) + '</span>' : '') + '</div>' +
+        (Object.keys(c.roles).length ? '<div class="m">' + Object.keys(c.roles).map((r) => '<span class="badge">' + esc(r) + ' ×' + c.roles[r] + '</span>').join('') + '</div>' : '') + '</div>' +
+        '<div class="li-right"><div class="pos">' + esc(money(c.earned)) + '</div>' + (c.owed || c.owedCount ? '<div class="warn" style="font-size:12px">' + (c.owed ? esc(money(c.owed)) + ' owed' : c.owedCount + ' unpaid') + '</div>' : '') + '</div></div>').join('') || '<div class="empty">Set a client on your gigs to see ratings here.</div>');
+  }
+  function removedView() {
+    const H = (gigsData.hidden || []).slice().reverse();
+    return '<p class="note">Hidden from the dashboard. Their calendar events are still there.</p>' + card('Removed gigs', H.length, H.map((h) => '<div class="task"><div class="li-main"><div class="t" style="color:var(--muted)">' + esc(h.title) + '</div><div class="m"><span>' + esc(dL(h.date)) + '</span>' + (h.client ? '<span>' + esc(h.client) + '</span>' : '') + '</div></div>' +
+      '<button class="btn ghost small" data-gx="restore" data-id="' + esc(h.id) + '">Restore</button></div>').join('') || '<div class="empty">Nothing removed.</div>');
+  }
+
+  function gigExtraBlocks(g) {
+    const worked = !(g.status === 'Upcoming' || g.status === 'Today' || g.status === 'Removed');
+    const P = g.payments || [], id = esc(g.id);
+    let h = '<div class="card"><h2>Payment</h2>';
+    if (P.length) {
+      const left = g.pay ? Math.max(0, g.pay - (g.paidAmount || 0)) : 0;
+      h += '<div><b class="' + (g.status === 'Paid' ? 'pos' : '') + '">' + esc(money2(g.paidAmount || 0)) + ' received</b>' + (g.pay ? ' <span class="note">of ' + esc(money2(g.pay)) + '</span>' : '') + '</div>' +
+        (g.status === 'Partial' ? '<div class="note" style="color:var(--blue)">' + esc(money2(left)) + ' still owed</div>' : '') +
+        (g.pay && g.paidAmount > g.pay + 0.005 ? '<div class="note">' + esc(money2(g.paidAmount - g.pay)) + ' over the agreed pay (tip or extra?)</div>' : '') +
+        P.map((p) => '<div class="task"><div class="li-main">' + (p.missing ? '<div class="t neg">Ledger row ' + p.row + ' not found</div>' : '<div class="t">' + esc(money2(p.amount)) + ' · ' + esc(dL(p.date)) + (p.vendor ? ' · ' + esc(p.vendor) : '') + '</div><div class="m">Row ' + p.row + (p.method ? ' · ' + esc(p.method) : '') + (p.description ? ' · ' + esc(String(p.description).slice(0, 80)) : '') + '</div>') +
+          '</div><button class="btn ghost small" data-gx="unlink" data-id="' + id + '" data-row="' + p.row + '">Unlink</button></div>').join('');
+    }
+    if (!worked && !P.length) h += '<div class="note">Payment options show up once the gig has happened.</div>';
+    else {
+      const sugg = g.suggest || [];
+      if (sugg.length) h += '<div class="note" style="margin-top:8px">' + (P.length ? 'More Ledger entries that might belong to this gig:' : 'Looks like it might be one of these Ledger entries:') + '</div>' +
+        sugg.map((s) => '<div class="task"><div class="li-main"><div class="t">' + esc(money2(s.amount)) + ' · ' + esc(s.vendor || 'Unknown') + ' · ' + esc(dL(s.date)) + '</div><div class="m">' + esc(String(s.description || '').slice(0, 110)) + '</div></div>' +
+          '<button class="btn small" data-gx="link" data-id="' + id + '" data-row="' + s.row + '">Link</button></div>').join('');
+      else if (!P.length) h += '<div class="note">No matching payment in the Ledger yet.</div>';
+      h += '<button class="btn ghost small" data-gx="pick" data-id="' + id + '" style="margin-top:8px">' + (P.length ? 'Link another Ledger payment' : 'Link a Ledger payment') + '</button>';
+    }
+    h += '</div>';
+    const T = g.trips || [], tot = T.reduce((s, t) => s + (Number(t.miles) || 0), 0);
+    h += '<div class="card"><h2>Mileage</h2>' + (T.length ? '<div class="note">' + (Math.round(tot * 10) / 10) + ' mi logged on ' + T.length + ' trip' + (T.length > 1 ? 's' : '') + '. Change a number and tap Save to fix it.</div>' : '<div class="note">No miles logged for this gig yet.</div>') +
+      T.map((t) => '<div style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px"><div class="row"><div style="flex:1"><label class="f">Miles</label><input type="text" inputmode="decimal" id="trMi' + t.row + '" value="' + esc(t.miles) + '"></div>' +
+        '<div style="flex:1"><label class="f">Start</label><input type="text" id="trSt' + t.row + '" value="' + esc(t.start) + '"></div></div><label class="f">Destination</label><input type="text" id="trDe' + t.row + '" value="' + esc(t.destination) + '">' +
+        '<div class="row"><span class="note" style="flex:1">Mileage row ' + t.row + '</span><button class="btn ghost small" data-gx="saveTrip" data-id="' + id + '" data-row="' + t.row + '">Save</button><button class="btn ghost small" data-gx="rmTrip" data-id="' + id + '" data-row="' + t.row + '">Remove</button></div></div>').join('') +
+      '<div style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px"><div class="note">' + (T.length ? 'Add another trip' : 'Add a trip') + '</div><div class="row"><div style="flex:1"><label class="f">Miles (round trip)</label><input type="text" inputmode="decimal" id="gdMiles" placeholder="0"></div>' +
+      '<div style="flex:1"><label class="f">Start</label><input type="text" id="gdStart" value="Home office"></div></div><button class="btn ghost small" data-gx="addTrip" data-id="' + id + '">Add trip</button></div></div>';
+    const linked = [];
+    if (P.length || g.paidDate) linked.push('payment'); if (g.invoice) linked.push('invoice ' + g.invoice); if (g.miles) linked.push(g.miles + ' mi of mileage');
+    h += '<div class="card"><h2>Remove gig</h2>' + (linked.length ? '<p class="note" style="color:var(--amber)">This gig has a linked ' + esc(linked.join(', ')) + '. Those stay in the Ledger / Invoices / Mileage log either way; only the gig itself goes away.</p>' : '') +
+      (g.onCal === 'No' ? '<p class="note">The calendar event is already gone. Remove the leftover gig from the dashboard.</p><button class="btn ghost small" data-gx="remove" data-mode="row" data-id="' + id + '">Remove gig</button>'
+        : '<p class="note"><b>Hide from dashboard</b> keeps the event on your calendar but drops the gig from Gigs, Owed, Clients and totals. You can bring it back from Removed.<br><b>Delete from calendar</b> also deletes the event from your calendar.</p>' +
+          '<div class="row"><button class="btn ghost small" data-gx="remove" data-mode="hide" data-id="' + id + '">Hide from dashboard</button><button class="btn ghost small" style="color:var(--red)" data-gx="remove" data-mode="calendar" data-id="' + id + '">Delete from calendar</button></div>') + '</div>';
+    return h;
+  }
+  async function pickLedgerPay(id, q) {
+    const g = findGig(id); if (!g) return;
+    if (!ledgerCache) { openSheet('<div id="gxSheet"><div class="empty">Loading the Ledger…</div></div>'); try { ledgerCache = await call('getLedger'); } catch (e) { if (handleAuthError(e)) return; openSheet('<div id="gxSheet"><div class="err">' + esc(e.message) + '</div><button class="btn ghost" data-gx="back" data-id="' + esc(id) + '">Back</button></div>'); return; } }
+    const used = gigsData.usedRows || {}; q = (q || '').toLowerCase();
+    const inc = (ledgerCache || []).filter((x) => x.type === 'Income' && !used[String(x.row)]).filter((x) => !q || [x.vendor, x.description, x.amount, x.date, x.row].join(' ').toLowerCase().indexOf(q) > -1)
+      .sort((a, b) => Math.abs(daysBetween(g.date, a.date)) - Math.abs(daysBetween(g.date, b.date))).slice(0, 40);
+    const listHtml = inc.map((x) => '<div class="task" data-gx="link" data-id="' + esc(id) + '" data-row="' + x.row + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(money2(x.amount)) + ' · ' + esc(x.vendor || 'Unknown') + '</div>' +
+      '<div class="m"><span>' + esc(dL(x.date)) + '</span><span>Row ' + x.row + '</span><span>' + esc(x.division || '') + '</span></div>' + (x.description ? '<div class="m">' + esc(String(x.description).slice(0, 100)) + '</div>' : '') + '</div><span class="badge">Link</span></div>').join('') || '<div class="empty">No unlinked income rows match.</div>';
+    if ($('lpList')) { $('lpList').innerHTML = listHtml; return; }
+    openSheet('<div id="gxSheet"><h3>Link a Ledger payment</h3><p class="note">Income rows not tied to another gig, closest to ' + esc(dL(g.date)) + ' first. You can link as many as you need.</p>' +
+      '<input type="text" id="lpQ" placeholder="Search name, amount, date or row #"><div class="card" id="lpList">' + listHtml + '</div><button class="btn ghost" data-gx="back" data-id="' + esc(id) + '">Back</button></div>');
+    $('lpQ').oninput = (e) => { clearTimeout(window._lpT); window._lpT = setTimeout(() => pickLedgerPay(id, e.target.value), 250); };
+  }
+  async function gxAction(b) {
+    const act = b.dataset.gx, id = b.dataset.id, row = Number(b.dataset.row);
+    const confirmTwice = (key, msg) => { if (b.dataset.armed === key) return true; b.dataset.armed = key; const l = b.textContent; b.textContent = 'Tap again'; toast(msg); setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = l; } }, 4000); return false; };
+    const reopen = async (msg, also) => { const calls = [{ fn: 'getGigs' }].concat(also || []); const r = await batch(calls); if (r[0].ok) Object.assign(gigsData, { gigs: r[0].data.gigs || [], hidden: r[0].data.hidden || [], usedRows: r[0].data.usedRows || {}, colors: r[0].data.colors || gigsData.colors });
+      renderGigs(); updateGigDot(); if (id && findGig(id) && !also) openGig(id); else closeSheet(); if (msg) toast(msg); };
+    try {
+      if (act === 'back') { openGig(id); return; }
+      if (act === 'pick') { pickLedgerPay(id); return; }
+      if (act === 'link') { b.disabled = true; await call('linkGigPayment', [id, row]); ledgerCache = null; await reopen('Linked Ledger row ' + row); return; }
+      if (act === 'unlink') { if (!confirmTwice('u' + row, 'Tap again to unlink row ' + row + '. The Ledger row stays as is.')) return; await call('unlinkGigPayment', [id, row]); await reopen('Unlinked row ' + row); return; }
+      if (act === 'addTrip') { const miles = $('gdMiles').value; if (!(Number(miles) > 0)) { toast('Enter the miles driven'); return; } b.disabled = true; await call('logGigMileage', [id, { miles, start: $('gdStart').value.trim() }]); X.tax = null; await reopen(miles + ' miles added'); return; }
+      if (act === 'saveTrip') { const miles = $('trMi' + row).value; if (!(Number(miles) > 0)) { toast('Enter the miles, or tap Remove'); return; } b.disabled = true; await call('updateGigTrip', [id, row, { miles, start: $('trSt' + row).value, destination: $('trDe' + row).value }]); X.tax = null; await reopen('Trip updated'); return; }
+      if (act === 'rmTrip') { if (!confirmTwice('t' + row, 'Tap Remove again to delete this trip from the Mileage tab')) return; await call('removeGigTrip', [id, row]); X.tax = null; await reopen('Trip removed'); return; }
+      if (act === 'remove') {
+        const mode = b.dataset.mode;
+        if (!confirmTwice('r' + mode, mode === 'calendar' ? 'Tap again to delete this event from your calendar and remove the gig' : mode === 'hide' ? 'Tap again to hide this gig from the dashboard' : 'Tap again to remove this gig')) return;
+        await call('removeGig', [id, mode]); closeSheet(); await reopen(mode === 'hide' ? 'Hidden. Bring it back from Removed' : mode === 'calendar' ? 'Deleted from calendar and removed' : 'Gig removed', []); return;
+      }
+      if (act === 'restore') { b.disabled = true; await call('restoreGig', [id]); await reopen('Gig restored', []); return; }
+      if (act === 'match') { b.disabled = true; b.innerHTML = '<span class="spin"></span>'; const r = await call('autoMatchGigs'); await loadGigs(); toast(r && r.linked ? 'Linked ' + r.linked + ' payment' + (r.linked > 1 ? 's' : '') : 'No sure matches. Open a gig to see suggestions.'); return; }
+    } catch (er) { if (handleAuthError(er)) return; b.disabled = false; toast(er.message); }
+  }
+  $('sheet').addEventListener('click', (e) => { const b = e.target.closest('[data-gx]'); if (b && ($('gxSheet') || $('gxBlocks'))) gxAction(b); });
+  $('gigList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-gx]'); if (b) { gxAction(b); return; }
+    const c = e.target.closest('[data-cal]'); if (c) { gigMonth = addMonths(gigMonth || ymOf(ymd(new Date())), c.dataset.cal === 'prev' ? -1 : 1); gigDay = null; renderGigs(); return; }
+    const d = e.target.closest('[data-day]'); if (d) { gigDay = d.dataset.day; renderGigs(); }
+  });
+
   // ================= BAND TAB: MUSIC · MERCH · CONTENT =================
   // tdMusic -> {songs:[{key,row,title,type,status,length,secs,bpm,key2,tuning,backing,vocal,starts,ends,notes,link,releases[],sets[{id,name,date}]}],
   //   setlists:[{id,name,show,date,status,items:[{t,note}|{t,extra:true,mins}],notes,createdBy,updated,updatedBy}], statuses, types, setStatuses}
@@ -2148,12 +2519,12 @@
     if (tasksData) renderTasks(); else $('taskList').innerHTML = '<div class="empty">Loading…</div>';
     try {
       const calls = isAdmin()
-        ? [{ fn: 'getTasks' }, { fn: 'tdTasks' }, { fn: 'getBootstrap' }]
+        ? [{ fn: 'getTasks' }, { fn: 'tdTasks' }, { fn: 'getBootstrap' }, { fn: 'getInbox' }]
         : [{ fn: 'tdTasks' }, { fn: 'tdBoot' }];
       const r = await batch(calls);
       if (isAdmin()) {
         tasksData = { llc: r[0].ok ? r[0].data : null, band: r[1].ok ? r[1].data : null,
-          divisions: r[2].ok ? r[2].data.divisions : [], members: r[2].ok ? r[2].data.tdMembers : [], at: Date.now() };
+          divisions: r[2].ok ? r[2].data.divisions : [], members: r[2].ok ? r[2].data.tdMembers : [], owner: r[2].ok ? r[2].data.owner : session.name, inbox: r[3] && r[3].ok ? r[3].data || [] : [], at: Date.now() };
       } else {
         tasksData = { llc: null, band: r[0].ok ? r[0].data : null,
           members: r[1].ok ? (r[1].data.members || []).map((m) => m.name) : [], divisions: [], at: Date.now() };
@@ -2190,7 +2561,8 @@
     let chips;
     if (taskSrc === 'llc') {
       const divs = [...new Set(llcOpen().map((t) => t.division).filter(Boolean))].sort();
-      chips = [['open', 'All open'], ['mine', 'Mine'], ['overdue', 'Overdue']].concat(divs.map((d) => [d, d])).concat([['done', 'Completed']]);
+      const ib = (tasksData && tasksData.inbox) || [];
+      chips = [['open', 'All open'], ['mine', 'Mine'], ['overdue', 'Overdue']].concat(divs.map((d) => [d, d])).concat([['done', 'Completed'], ['inbox', 'Inbox' + (ib.length ? ' (' + ib.length + ')' : '')]]);
     } else {
       chips = [['open', 'All open'], ['mine', 'Mine'], ['done', 'Done']];
     }
@@ -2212,7 +2584,13 @@
     let html = '';
     if (taskSrc === 'llc') {
       if (!tasksData || !tasksData.llc) { $('taskList').innerHTML = '<div class="empty">Couldn’t load the Stage Garrett task list.</div>'; return; }
-      if (taskFilter === 'done') {
+      if (taskFilter === 'inbox') {
+        const ib = tasksData.inbox || [];
+        html = card('Claude Inbox', ib.length, ib.map((x) => '<div class="task"><div class="li-main"><div class="t" style="white-space:normal">' + esc(x.details) + '</div>' +
+          '<div class="m"><span>' + esc(x.who) + '</span><span class="badge">' + esc(x.type) + '</span><span class="badge">' + esc(x.division) + '</span>' + (x.due ? '<span>Due ' + esc(dL(x.due)) + '</span>' : '') + '<span>' + esc(x.timestamp) + '</span>' + (x.status ? '<span class="badge over">' + esc(x.status) + '</span>' : '') + '</div>' +
+          (x.notes ? '<div class="m">Claude: ' + esc(x.notes) + '</div>' : '') + (x.files ? '<div class="m"><a style="color:var(--blue)" href="' + esc(x.files) + '" target="_blank" rel="noopener">Files</a></div>' : '') +
+          '<button class="btn small" data-act="inboxTask" data-row="' + x.row + '" style="margin-top:8px">Make it a task</button></div></div>').join('') || '<div class="empty">The Claude Inbox is clear.</div>');
+      } else if (taskFilter === 'done') {
         const done = llcDone().slice().sort((a, b) => (toDate(b.completedAt) || 0) - (toDate(a.completedAt) || 0));
         html = card('Completed', done.length, done.map((t) => llcRow(t, true)).join('') || '<div class="empty">Nothing completed yet.</div>');
       } else {
@@ -2263,7 +2641,7 @@
     return '<div class="task" data-id="' + esc(t.id) + '">' +
       '<button class="tick' + (done ? ' done' : '') + '" data-act="' + (done ? 'reopen' : 'complete') + '" data-id="' + esc(t.id) + '" aria-label="' + (done ? 'Reopen' : 'Mark done') + '"' + (busy.has(t.id) ? ' disabled' : '') + '>' + (done ? '✓' : '') + '</button>' +
       '<div class="li-main" data-act="expand"><div class="t">' + esc(t.task) + '</div><div class="m">' + metaBits(t) + '</div>' +
-      (notes ? '<div class="n">' + esc(notes) + '</div>' : '') + '</div></div>';
+      '<div class="n">' + esc(notes) + (done ? '' : '<div><button class="btn ghost small" data-act="editLLC" data-id="' + esc(t.id) + '" style="margin-top:6px">Edit</button></div>') + '</div></div></div>';
   }
 
   function bandRow(t) {
@@ -2343,6 +2721,36 @@
     setTimeout(() => $('ntTitle').focus(), 50);
   }
 
+  function openLLCTask(t, ib) {
+    const divs = (tasksData && tasksData.divisions) || [], members = (tasksData && tasksData.members) || [], owner = (tasksData && tasksData.owner) || session.name;
+    const v = t || { task: ib.details, division: divs.indexOf(ib.division) > -1 ? ib.division : 'Twisted Dragon', assignee: members.indexOf(ib.who) > -1 ? ib.who : owner, due: ib.due || '', priority: 'Normal',
+      notes: 'From ' + ib.who + ' via Claude Inbox (' + ib.type + ', ' + ib.timestamp + ')' + (ib.files ? ' · Files: ' + ib.files : '') };
+    const people = (div) => div === 'Twisted Dragon' ? members : [owner];
+    const o = (x, sel) => '<option' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>';
+    openSheet('<h3>' + (t ? 'Edit task' : 'Inbox → task') + '</h3><label class="f">Task</label><textarea id="etTask">' + esc(v.task || '') + '</textarea>' +
+      '<div class="row"><div style="flex:1"><label class="f">Division</label><select id="etDiv">' + divs.map((d) => o(d, v.division)).join('') + '</select></div><div style="flex:1"><label class="f">Assigned to</label><select id="etWho"></select></div></div>' +
+      '<div class="row"><div style="flex:1"><label class="f">Due</label><input type="date" id="etDue" value="' + esc(v.due || '') + '"></div><div style="flex:1"><label class="f">Priority</label><select id="etPri">' + ['High', 'Normal', 'Low'].map((p) => o(p, v.priority || 'Normal')).join('') + '</select></div></div>' +
+      '<label class="f">Notes</label><textarea id="etNotes">' + esc(v.notes || '') + '</textarea>' + (t ? '<p class="note">' + esc(t.id + (t.created ? ' · created ' + t.created : '') + (t.source ? ' · ' + t.source : '')) + '</p>' : '') +
+      '<div class="err" id="etErr"></div><div class="row">' + (t ? '<button class="btn ghost" id="etDel" style="color:var(--red)">Delete</button>' : '') + '<button class="btn ghost" id="etCancel">Cancel</button><button class="btn" id="etSave">' + (t ? 'Save' : 'Add task') + '</button></div>');
+    const fill = (sel) => { const ppl = people($('etDiv').value); $('etWho').innerHTML = ppl.map((p) => o(p, ppl.indexOf(sel) > -1 ? sel : owner)).join(''); };
+    fill(v.assignee); $('etDiv').onchange = () => fill($('etWho').value);
+    $('etCancel').onclick = closeSheet;
+    $('etSave').onclick = async () => {
+      const task = { id: t ? t.id : '', task: $('etTask').value.trim(), division: $('etDiv').value, assignee: $('etWho').value, due: $('etDue').value, priority: $('etPri').value, notes: $('etNotes').value.trim() };
+      if (!task.task) { $('etErr').textContent = 'Add a short description.'; return; }
+      const b = $('etSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try {
+        if (ib) { const nid = await call('acceptInbox', [ib.row, task]); toast('Task ' + (nid || '') + ' created from the Inbox'); taskFilter = 'open'; }
+        else { await call('saveTask', [task]); toast('Task saved'); }
+        closeSheet(); await loadTasks();
+      } catch (er) { if (handleAuthError(er)) return; $('etErr').textContent = er.message; b.disabled = false; b.textContent = t ? 'Save' : 'Add task'; }
+    };
+    if ($('etDel')) $('etDel').onclick = async () => {
+      const b = $('etDel'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; return; }
+      try { await call('deleteTask', [t.id]); closeSheet(); toast('Task deleted'); await loadTasks(); } catch (er) { if (handleAuthError(er)) return; $('etErr').textContent = er.message; }
+    };
+  }
+
   async function saveNewTask() {
     const title = $('ntTitle').value.trim();
     if (!title) { $('ntErr').textContent = 'Add a short description.'; return; }
@@ -2365,7 +2773,9 @@
   $('taskList').addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]'); if (!el) return;
     const act = el.dataset.act, id = el.dataset.id;
-    if (act === 'expand') { el.closest('.task').classList.toggle('open'); return; }
+    if (act === 'expand') { if (e.target.closest('[data-act="editLLC"]')) return; el.closest('.task').classList.toggle('open'); return; }
+    if (act === 'editLLC') { const t = llcOpen().find((x) => x.id === id); if (t) openLLCTask(t, null); return; }
+    if (act === 'inboxTask') { const x = (tasksData.inbox || []).find((i) => String(i.row) === el.dataset.row); if (x) openLLCTask(null, x); return; }
     if (act === 'complete') completeLLC(id);
     else if (act === 'reopen') reopenLLC(id);
     else if (act === 'bandToggle') { const t = bandAll().find((x) => x.id === id); if (t) setBandStatus(id, t.status === 'Done' ? 'To do' : 'Done'); }
