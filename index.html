@@ -149,6 +149,13 @@
     <div class="seg" id="moneySeg">
       <button data-v="gigs" class="on">Gigs</button>
       <button data-v="inv">Invoices</button>
+      <button data-v="led">Ledger</button>
+    </div>
+    <div id="ledView" hidden>
+      <div id="ledSummary"></div>
+      <div class="chips" id="ledChips"></div>
+      <div id="ledErr" class="err"></div>
+      <div id="ledList"></div>
     </div>
     <div id="invView" hidden>
       <div class="chips" id="invChips"></div>
@@ -205,7 +212,7 @@
 
 <nav class="tabs" id="tabs" hidden>
   <button data-tab="home" class="on"><span class="ic">⌂</span>Home</button>
-  <button data-tab="gigs" id="gigsTabBtn" hidden><span class="ic">$</span><span>Gigs<span class="dot" id="gigDot" hidden></span></span></button>
+  <button data-tab="gigs" id="gigsTabBtn" hidden><span class="ic">$</span><span>Money<span class="dot" id="gigDot" hidden></span></span></button>
   <button data-tab="mail"><span class="ic">✉</span><span>Mail<span class="dot" id="mailDot" hidden></span></span></button>
   <button data-tab="cal"><span class="ic">▦</span><span>Calendar<span class="dot" id="calDot" hidden></span></span></button>
   <button data-tab="tasks"><span class="ic">✓</span><span>Tasks<span class="dot" id="taskDot" hidden></span></span></button>
@@ -613,7 +620,7 @@
 
   $('gigList').addEventListener('click', (e) => { const r = e.target.closest('[data-gig]'); if (r) openGig(r.dataset.gig); });
   $('gigChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; gigFilter = c.dataset.f; renderGigs(); });
-  $('addGig').onclick = () => (moneyView === 'inv' ? invoiceForm(null, null) : openAddGig());
+  $('addGig').onclick = () => (moneyView === 'inv' ? invoiceForm(null, null) : moneyView === 'led' ? ledgerForm() : openAddGig());
 
   // ================= INVOICES (admin, inside the Gigs tab) =================
   // getInvoices -> [{number, date, division, client, contact, address, emailPhone, venue, location, eventDate,
@@ -627,9 +634,10 @@
   function setMoneyView(v) {
     moneyView = v;
     $('moneySeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv';
-    $('gigsTitle').textContent = v === 'inv' ? 'Invoices' : 'Gigs';
+    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv'; $('ledView').hidden = v !== 'led';
+    $('gigsTitle').textContent = v === 'inv' ? 'Invoices' : v === 'led' ? 'Ledger' : 'Gigs';
     if (v === 'inv') loadInvoices();
+    if (v === 'led') loadLedger();
   }
   $('moneySeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMoneyView(b.dataset.v); });
 
@@ -757,6 +765,137 @@
         if (gig && number) { try { await call('setGigInvoice', [gig.id, number]); } catch (e) { /* link can be set on the dashboard */ } }
         closeSheet(); toast('Invoice ' + (number || '') + ' saved'); setMoneyView('inv'); loadInvoices(); if (gig) loadGigs();
       } catch (e) { if (handleAuthError(e)) return; $('ivErr').textContent = e.message; b.disabled = false; b.textContent = 'Save invoice'; }
+    };
+  }
+
+  // ================= LEDGER (admin, inside the Money tab) =================
+  // getLedger -> [{row, date, division, type, category, description, vendor, amount, method, receipt, schedC, flag, flagOpen}]
+  // getMoney -> { months:{'YYYY-MM':{division:{inc,exp,eq}}}, flagged, ... }
+  // addLedgerEntry(e{date,division,type,category,description,vendor,amount,method,flag,receiptLink,receipt:{name,mime,data(base64)}})
+  // resolveFlag(row, note)
+  let ledData = null;
+  let ledFilter = 'flags';
+
+  async function loadLedger() {
+    $('ledErr').textContent = '';
+    if (ledData) renderLedger(); else $('ledList').innerHTML = '<div class="empty">Loading…</div>';
+    try {
+      const r = await batch([{ fn: 'getLedger' }, { fn: 'getMoney' }, { fn: 'getBootstrap' }]);
+      if (!r[0].ok) throw new Error(r[0].error);
+      const b = r[2].ok ? r[2].data : {};
+      ledData = { rows: r[0].data || [], money: r[1].ok ? r[1].data : {}, types: b.types || [], categories: b.categories || [],
+        divisions: b.divisions || [], methods: b.methods || [] };
+      renderLedger();
+    } catch (e) { if (handleAuthError(e)) return; $('ledErr').textContent = e.message; }
+  }
+
+  function renderLedger() {
+    const rows = (ledData && ledData.rows) || [];
+    const ym = ymd(new Date()).slice(0, 7);
+    const month = (ledData.money && ledData.money.months && ledData.money.months[ym]) || {};
+    let inc = 0, exp = 0;
+    const divRows = Object.keys(month).sort().map((d) => { const m = month[d]; inc += m.inc || 0; exp += m.exp || 0;
+      return li(d, 'In ' + money(m.inc) + ' · Out ' + money(m.exp), money((m.inc || 0) - (m.exp || 0)), (m.inc || 0) - (m.exp || 0) >= 0 ? 'pos' : 'neg'); }).join('');
+    const label = new Date().toLocaleDateString('en-US', { month: 'long' });
+    $('ledSummary').innerHTML = '<div class="card"><h2>' + esc(label) + ' so far</h2><div class="stats">' + stat(money(inc), 'Income', 'pos') + stat(money(exp), 'Expenses', '') +
+      stat(money(inc - exp), 'Net', inc - exp >= 0 ? 'pos' : 'neg') + '</div>' + (divRows ? '<ul class="list" style="margin-top:8px">' + divRows + '</ul>' : '') + '</div>';
+    const flags = rows.filter((r) => r.flagOpen);
+    const chips = [['flags', 'Needs review' + (flags.length ? ' (' + flags.length + ')' : '')], ['recent', 'Recent'], ['income', 'Income'], ['expense', 'Expenses']];
+    $('ledChips').innerHTML = chips.map(([k, l]) => '<button class="chip' + (k === ledFilter ? ' on' : '') + '" data-f="' + k + '">' + esc(l) + '</button>').join('');
+    const byDate = (a, b) => (toDate(b.date) || 0) - (toDate(a.date) || 0) || b.row - a.row;
+    let list;
+    if (ledFilter === 'flags') list = flags.slice().sort(byDate);
+    else if (ledFilter === 'income') list = rows.filter((r) => /income/i.test(r.type)).sort(byDate).slice(0, 40);
+    else if (ledFilter === 'expense') list = rows.filter((r) => /expense/i.test(r.type)).sort(byDate).slice(0, 40);
+    else list = rows.slice().sort(byDate).slice(0, 40);
+    $('ledList').innerHTML = card(chips.find((c) => c[0] === ledFilter)[1].replace(/ \(\d+\)$/, ''), list.length, list.length ? list.map((r) => {
+      const isInc = /income/i.test(r.type);
+      return '<div class="task" data-row="' + r.row + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(r.description || r.category || 'Transaction') + '</div>' +
+        '<div class="m">' + (r.flagOpen ? '<span class="badge over">Flag</span>' : '') + '<span>' + esc(dayLabel(toDate(r.date)) || r.date) + '</span><span>' + esc(r.division || '') + '</span>' +
+        (r.vendor ? '<span>' + esc(r.vendor) + '</span>' : '') + '</div>' + (r.flagOpen ? '<div class="m" style="margin-top:4px">' + esc(String(r.flag).slice(0, 120)) + '</div>' : '') + '</div>' +
+        '<div class="li-right ' + (isInc ? 'pos' : '') + '">' + (isInc ? '+' : '−') + money(Math.abs(r.amount)) + '</div></div>';
+    }).join('') : '<div class="empty">' + (ledFilter === 'flags' ? 'Nothing needs review. 🎉' : 'Nothing here.') + '</div>');
+  }
+  $('ledChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; ledFilter = c.dataset.f; renderLedger(); });
+  $('ledList').addEventListener('click', (e) => { const r = e.target.closest('[data-row]'); if (r) openLedgerRow(Number(r.dataset.row)); });
+
+  function openLedgerRow(rowNum) {
+    const r = ((ledData && ledData.rows) || []).find((x) => x.row === rowNum); if (!r) return;
+    openSheet('<h3>' + esc(r.description || 'Transaction') + '</h3>' +
+      '<div class="sub">' + esc([dayLabel(toDate(r.date)) || r.date, r.division, r.type].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="stats" style="margin:12px 0">' + stat(money(Math.abs(r.amount)), 'Amount', /income/i.test(r.type) ? 'pos' : '') + stat(r.category || '—', 'Category', '') + stat(r.method || '—', 'Paid by', '') + '</div>' +
+      (r.vendor ? '<div class="note">Vendor / payer: ' + esc(r.vendor) + '</div>' : '') +
+      (r.schedC ? '<div class="note">Schedule C: ' + esc(r.schedC) + '</div>' : '') +
+      '<div class="note">Ledger row ' + r.row + '</div>' +
+      (r.receipt ? '<p><a href="' + esc(r.receipt) + '" target="_blank" rel="noopener" style="color:var(--amber)">Open receipt</a></p>' : '<p class="note">No receipt linked.</p>') +
+      (r.flag ? '<div class="tip">' + esc(r.flag) + '</div>' : '') +
+      (r.flagOpen ? '<label class="f">Resolution note</label><input type="text" id="rNote" placeholder="e.g. Confirmed with receipt">' +
+        '<div class="err" id="rErr"></div><button class="btn" id="rSave">Mark reviewed</button>' : '') +
+      '<button class="btn ghost" id="rClose" style="margin-top:10px">Close</button>');
+    $('rClose').onclick = closeSheet;
+    if ($('rSave')) $('rSave').onclick = async () => {
+      const b = $('rSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try { await call('resolveFlag', [r.row, $('rNote').value.trim() || 'Reviewed on phone']); closeSheet(); toast('Flag cleared'); loadLedger(); }
+      catch (e) { if (handleAuthError(e)) return; $('rErr').textContent = e.message; b.disabled = false; b.textContent = 'Mark reviewed'; }
+    };
+  }
+
+  // Shrinks a camera photo so it uploads quickly (max 1600px, JPEG).
+  function shrinkImage(file) {
+    return new Promise((resolve, reject) => {
+      if (!/^image\//.test(file.type)) {
+        const fr = new FileReader(); fr.onload = () => resolve({ name: file.name, mime: file.type || 'application/octet-stream', data: String(fr.result).split(',')[1] }); fr.onerror = reject; fr.readAsDataURL(file); return;
+      }
+      const img = new Image(); const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const max = 1600, k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        const data = c.toDataURL('image/jpeg', 0.7).split(',')[1];
+        resolve({ name: (file.name || 'receipt').replace(/\.[^.]+$/, '') + '.jpg', mime: 'image/jpeg', data });
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Couldn’t read that photo.')); };
+      img.src = url;
+    });
+  }
+
+  function ledgerForm() {
+    const d = ledData || { types: [], categories: [], divisions: [], methods: [] };
+    const types = d.types.length ? d.types : ['Expense', 'Income'];
+    const methods = d.methods.length ? d.methods : ['Business Venmo', 'LLC card', 'Cash', 'Check'];
+    openSheet('<h3>New ledger entry</h3>' +
+      '<div class="row"><div style="flex:1"><label class="f">Type</label><select id="lType">' + types.map((t) => opt(t, 'Expense')).join('') + '</select></div>' +
+      '<div style="flex:1"><label class="f">Date</label><input type="date" id="lDate" value="' + ymd(new Date()) + '"></div></div>' +
+      '<label class="f">Division</label><select id="lDiv">' + d.divisions.map((x) => opt(x, 'General / LLC')).join('') + '</select>' +
+      '<label class="f">Category</label><select id="lCat"></select><div class="note" id="lCatUse"></div>' +
+      '<label class="f">Description</label><input type="text" id="lDesc" placeholder="What was it?">' +
+      '<div class="row"><div style="flex:1"><label class="f">Amount</label><input type="text" inputmode="decimal" id="lAmt"></div>' +
+      '<div style="flex:1"><label class="f">Vendor / payer</label><input type="text" id="lVend"></div></div>' +
+      '<label class="f">Paid with</label><select id="lMeth">' + methods.map((m) => opt(m, methods[0])).join('') + '</select>' +
+      '<label class="f">Receipt photo (optional)</label><input type="file" id="lRec" accept="image/*,application/pdf" capture="environment" style="margin:6px 0 10px;color:var(--muted)">' +
+      '<div class="err" id="lErr"></div><div class="row"><button class="btn ghost" id="lCancel">Cancel</button><button class="btn" id="lSave">Add to ledger</button></div>');
+    const fillCats = () => {
+      const t = $('lType').value;
+      const cats = d.categories.filter((c) => !c.type || c.type === t || (/expense/i.test(t) && /expense/i.test(c.type)) || (/income/i.test(t) && /income/i.test(c.type)));
+      $('lCat').innerHTML = (cats.length ? cats : d.categories).map((c) => '<option value="' + esc(c.cat) + '">' + esc(c.cat) + '</option>').join('');
+      showUse();
+    };
+    const showUse = () => { const c = d.categories.find((x) => x.cat === $('lCat').value); $('lCatUse').textContent = c ? [c.line ? 'Schedule C ' + c.line : '', c.use].filter(Boolean).join(' · ') : ''; };
+    $('lType').onchange = fillCats; $('lCat').onchange = showUse; fillCats();
+    $('lCancel').onclick = closeSheet;
+    $('lSave').onclick = async () => {
+      const amount = Number(String($('lAmt').value).replace(/[$,\s]/g, ''));
+      const e = { date: $('lDate').value, division: $('lDiv').value, type: $('lType').value, category: $('lCat').value,
+        description: $('lDesc').value.trim(), vendor: $('lVend').value.trim(), amount, method: $('lMeth').value };
+      if (!e.date || !e.division || !e.type || !e.category || !e.description) { $('lErr').textContent = 'Date, division, type, category and description are required.'; return; }
+      if (!amount) { $('lErr').textContent = 'Enter an amount.'; return; }
+      const b = $('lSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Saving…';
+      try {
+        const f = $('lRec').files && $('lRec').files[0];
+        if (f) { e.receipt = await shrinkImage(f); if (e.receipt.data.length > 450000) throw new Error('That file is too large to upload from the phone. Add it on the dashboard instead.'); }
+        await call('addLedgerEntry', [e]);
+        closeSheet(); toast('Added to the ledger' + (f ? ' with receipt' : '')); ledFilter = 'recent'; loadLedger(); loadHome();
+      } catch (er) { if (handleAuthError(er)) return; $('lErr').textContent = er.message; b.disabled = false; b.textContent = 'Add to ledger'; }
     };
   }
 
