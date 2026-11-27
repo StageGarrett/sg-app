@@ -215,6 +215,7 @@
       <button data-v="merch">Merch</button>
       <button data-v="content">Content</button>
       <button data-v="report">Report</button>
+      <button data-v="info" id="bandInfoBtn">Info</button>
     </div>
     <div id="bandErr" class="err"></div>
     <div id="bandList"></div>
@@ -375,7 +376,7 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; relData = null; ctData = null; scanData = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; relData = null; ctData = null; scanData = null; infoData = null; Object.keys(RV).forEach((k) => { delete RV[k]; clearTimeout(RVT[k]); }); session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
     $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
@@ -2255,10 +2256,11 @@
     $('bandSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
     loadBand();
   }
-  async function ensureBandCan() { if (bandCan || isAdmin()) return; try { const b = await call('tdBoot'); bandCan = b.can || {}; } catch (e) { bandCan = {}; } }
+  async function ensureBandCan() { if (bandCan || isAdmin()) return; try { const b = await call('tdBoot'); bandCan = b.can || {}; } catch (e) { bandCan = {}; } $('bandInfoBtn').hidden = !bandCan.logins_view; }
   async function loadBand() {
     $('bandErr').textContent = '';
     if (bandView === 'report') { renderReport(); return; }
+    if (bandView === 'info') { await ensureBandCan(); renderInfo(); return; }
     const has = bandView === 'music' ? musicData : bandView === 'merch' ? merchData : contentData;
     if (has) renderBand(); else $('bandList').innerHTML = '<div class="empty">Loading…</div>';
     try {
@@ -2269,7 +2271,7 @@
       renderBand();
     } catch (e) { if (handleAuthError(e)) return; $('bandErr').textContent = navigator.onLine === false ? 'You’re offline.' : e.message; }
   }
-  function renderBand() { if (bandView === 'music') renderMusic(); else if (bandView === 'merch') renderMerch(); else if (bandView === 'report') renderReport(); else renderContent(); }
+  function renderBand() { if (bandView === 'music') renderMusic(); else if (bandView === 'merch') renderMerch(); else if (bandView === 'report') renderReport(); else if (bandView === 'info') renderInfo(); else renderContent(); }
 
   // ---------- MUSIC ----------
   function renderMusic() {
@@ -2982,6 +2984,115 @@
     const b = e.target.closest('[data-cx]'); if (!b) return;
     if (b.dataset.cx === 'new') { contactForm(null); return; }
     if (b.dataset.cx === 'scanNow') { b.disabled = true; toast('Scanning Contacts…'); try { const r = await call('tdScanNow'); toast(r.made + ' new task' + (r.made === 1 ? '' : 's') + ' from ' + r.found + ' deadline' + (r.found === 1 ? '' : 's') + (r.archived ? ' · ' + r.archived + ' archived' : '')); oiData = null; if (tasksData) loadTasks(); loadScan(); } catch (er) { if (handleAuthError(er)) return; b.disabled = false; toast(er.message); } }
+  });
+
+  // ================= BAND INFO / LOGINS (Band → Info) — phase 8d =================
+  // tdInfo -> {logins:[{row,platform,cat,user,note,link,hasPw,hasNote}], cats[], people:[{name,email,pro,onFile,has{legal,phone,ipi}}], me, loginsUrl?, peopleUrl?}  [perm logins_view]
+  // tdReveal(kind 'login'|'person', row, label, field 'pw'|'note'|'legal'|'phone'|'ipi') -> value (logged server-side)   tdSaveMyInfo({name,legal,email,phone,pro,ipi})   tdRevealLog -> [{when,who,what,item}] [admin]
+  // Nothing here is written to localStorage; revealed values live in memory and hide after 30 seconds.
+  let infoData = null, infoTab = 'logins', infoQ = '';
+  const RV = {}, RVT = {};
+  const PERSON_FIELDS = [['legal', 'Legal name'], ['phone', 'Phone'], ['ipi', 'IPI/CAE']];
+  async function loadInfo() { try { infoData = await call('tdInfo'); } catch (e) { if (handleAuthError(e)) return; infoData = { error: e.message }; } if (bandView === 'info') renderInfo(); }
+  function renderInfo() {
+    const el = $('bandList');
+    if (!isAdmin() && !(bandCan && bandCan.logins_view)) { el.innerHTML = '<div class="card"><div class="empty">Garrett has band info turned off for members right now.</div></div>'; return; }
+    if (!infoData) { el.innerHTML = '<div class="card"><div class="empty">Loading band info…</div></div>'; loadInfo(); return; }
+    if (infoData.error) { el.innerHTML = '<div class="card"><div class="err">Couldn’t load band info: ' + esc(infoData.error) + '</div><button class="btn ghost small" data-ix="retry">Try again</button></div>'; return; }
+    const tabs = [['logins', 'Logins'], ['people', 'People']].concat(isAdmin() ? [['log', 'Reveal log']] : []);
+    el.innerHTML = '<div class="seg">' + tabs.map(([k, l]) => '<button data-itab="' + k + '" class="' + (infoTab === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
+      (infoTab === 'people' ? infoPeople() : infoTab === 'log' ? '<div id="infoLog"><div class="empty">Loading…</div></div>' : infoLogins());
+    if (infoTab === 'log') loadRevealLog();
+    const q = $('infoQ'); if (q) q.oninput = (e) => { infoQ = e.target.value; $('infoList').innerHTML = loginList(); };
+  }
+  function infoLogins() {
+    return '<input type="text" id="infoQ" placeholder="Search logins" value="' + esc(infoQ) + '"><div id="infoList">' + loginList() + '</div>' +
+      '<p class="note">Passwords stay hidden until you tap Show, and hide again after 30 seconds. Every Show is logged with your name.</p>' +
+      (infoData.loginsUrl ? '<a class="btn ghost small" style="text-decoration:none" href="' + esc(infoData.loginsUrl) + '" target="_blank" rel="noopener">Edit logins in the Master Document</a>' : '');
+  }
+  function loginList() {
+    const q = infoQ.trim().toLowerCase(), hit = (x) => !q || [x.platform, x.cat, x.user, x.note, x.link].join(' ').toLowerCase().indexOf(q) > -1;
+    const groups = (infoData.cats || []).map((c) => [c, infoData.logins.map((x, i) => Object.assign({ i }, x)).filter((x) => x.cat === c && hit(x))]).filter((g) => g[1].length);
+    return groups.map(([c, xs]) => card(c, xs.length, xs.map(loginRow).join(''))).join('') || '<div class="card"><div class="empty">No logins match that.</div></div>';
+  }
+  const fieldRow = (label, inner) => '<div class="row" style="margin-top:6px;gap:8px;font-size:14px"><span class="note" style="width:76px;flex:none">' + label + '</span>' + inner + '</div>';
+  function loginRow(x) {
+    const empty = !x.user && !x.hasPw && !x.note && !x.link && !x.hasNote;
+    return '<div class="task" style="display:block"><div class="t">' + esc(x.platform) + '</div>' + (x.note ? '<div class="m">' + esc(x.note) + '</div>' : '') +
+      (x.link ? '<div class="m">' + (/^https?:/i.test(x.link) ? '<a style="color:var(--blue)" href="' + esc(x.link) + '" target="_blank" rel="noopener">' + esc(x.link.replace(/^https?:\/\//i, '').slice(0, 48)) + '</a>' : esc(x.link)) + '</div>' : '') +
+      (x.user ? fieldRow('Username', '<span style="flex:1;word-break:break-all">' + esc(x.user) + '</span><button class="btn ghost small" data-copy="user" data-i="' + x.i + '">Copy</button>') : '') +
+      (x.hasPw ? secretRow('L' + x.i + 'pw', 'Password', 'login', x.i, 'pw') : '') + (x.hasNote ? secretRow('L' + x.i + 'note', 'Details', 'login', x.i, 'note') : '') +
+      (empty ? '<div class="m">Nothing saved yet</div>' : '') + '</div>';
+  }
+  function secretRow(key, label, kind, ref, field) { return fieldRow(label, '<span id="rv_' + esc(key) + '" data-kind="' + kind + '" data-ref="' + esc(ref) + '" data-field="' + field + '" style="display:contents">' + secretInner(key) + '</span>'); }
+  function secretInner(key) {
+    const r = RV[key];
+    if (!r) return '<span style="flex:1;letter-spacing:2px" class="note">••••••••</span><button class="btn ghost small" data-rv="' + esc(key) + '">Show</button>';
+    return '<span style="flex:1;word-break:break-all;font-family:ui-monospace,monospace">' + esc(r.v || '(blank)') + '</span><button class="btn ghost small" data-copyrv="' + esc(key) + '">Copy</button><button class="btn ghost small" data-hiderv="' + esc(key) + '">Hide</button>';
+  }
+  function paintSecret(key) { const el = document.getElementById('rv_' + key); if (el) el.innerHTML = secretInner(key); }
+  function hideSecret(key) { delete RV[key]; clearTimeout(RVT[key]); paintSecret(key); }
+  async function reveal(key) {
+    const el = document.getElementById('rv_' + key); if (!el) return;
+    const kind = el.dataset.kind, field = el.dataset.field, b = el.querySelector('[data-rv]'); if (b) { b.disabled = true; b.textContent = '…'; }
+    let row = 0, label = '';
+    if (kind === 'login') { const x = infoData.logins[Number(el.dataset.ref)]; row = x.row; label = x.platform; } else label = el.dataset.ref;
+    try { RV[key] = { v: await call('tdReveal', [kind, row, label, field]) }; clearTimeout(RVT[key]); RVT[key] = setTimeout(() => hideSecret(key), 30000); }
+    catch (e) { if (handleAuthError(e)) return; toast(e.message); }
+    paintSecret(key);
+  }
+  function copyText(t, what) {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(String(t || '')).then(() => toast((what || 'Text') + ' copied'), () => toast('Couldn’t copy on this device. Tap Show and copy it by hand.'));
+    else toast('Couldn’t copy on this device. Tap Show and copy it by hand.');
+  }
+  function infoPeople() {
+    return infoData.people.map((p) => {
+      const mine = p.name === session.name, canEdit = mine || isAdmin();
+      return '<div class="card"><div class="row"><div class="t" style="flex:1;font-weight:700">' + esc(p.name) + (mine ? ' <span class="note">(you)</span>' : '') + '</div>' + (p.pro ? '<span class="badge">' + esc(p.pro) + '</span>' : '') + '</div>' +
+        fieldRow('Email', '<span style="flex:1;word-break:break-all">' + esc(p.email) + '</span>') +
+        (p.onFile ? PERSON_FIELDS.map(([k, l]) => p.has[k] ? secretRow('P' + p.name + k, l, 'person', p.name, k) : fieldRow(l, '<span class="note">Not on file</span>')).join('') : '<div class="m" style="margin-top:6px">No legal name, phone or PRO details on file yet.</div>') +
+        (canEdit ? '<button class="btn ghost small" style="margin-top:8px" data-ix="edit" data-name="' + esc(p.name) + '">' + (mine ? 'Update my details' : 'Update ' + esc(p.name) + '’s details') + '</button>' : '') + '</div>';
+    }).join('') + '<p class="note">These come from the top of Song Release Information in the Catalog sheet, so distributors and split sheets use the same details. Legal names, phones and IPI numbers stay hidden until you tap Show, and every Show is logged.</p>' +
+      (infoData.peopleUrl ? '<a class="btn ghost small" style="text-decoration:none" href="' + esc(infoData.peopleUrl) + '" target="_blank" rel="noopener">Open Song Release Information</a>' : '');
+  }
+  function myInfoForm(name) {
+    const p = infoData.people.find((x) => x.name === name), ph = (k) => p.onFile && p.has[k] ? 'On file. Leave blank to keep it' : '';
+    openSheet('<div id="ixSheet"><h3>' + (name === session.name ? 'Your details' : esc(name) + '’s details') + '</h3><p class="note">Saved to Song Release Information. Hidden values aren’t shown here; type a new one only if it changed.</p>' +
+      '<label class="f">Full legal name</label><input type="text" id="miLegal" autocomplete="off" placeholder="' + ph('legal') + '">' +
+      '<label class="f">Email</label><input type="email" id="miEmail" value="' + esc(p.email) + '">' +
+      '<label class="f">Phone</label><input type="text" inputmode="tel" id="miPhone" autocomplete="off" placeholder="' + ph('phone') + '">' +
+      '<label class="f">PRO (BMI, ASCAP, SESAC…)</label><input type="text" id="miPro" value="' + esc(p.pro) + '">' +
+      '<label class="f">IPI/CAE number</label><input type="text" inputmode="numeric" id="miIpi" autocomplete="off" placeholder="' + ph('ipi') + '">' +
+      '<div class="err" id="ixErr"></div><div class="row"><button class="btn ghost" data-ix="close">Cancel</button><button class="btn" data-ix="save" data-name="' + esc(name) + '">Save</button></div></div>');
+  }
+  async function loadRevealLog() {
+    let xs = []; try { xs = await call('tdRevealLog'); } catch (e) { if (handleAuthError(e)) return; }
+    const el = $('infoLog'); if (!el) return;
+    el.innerHTML = xs.length ? card('Reveal log', xs.length, xs.map((x) => '<div class="task"><div class="li-main"><div class="t">' + esc(x.who) + ' viewed ' + esc(String(x.what).toLowerCase()) + '</div><div class="m"><span>' + esc(x.item) + '</span><span>' + esc(x.when) + '</span></div></div></div>').join('')) +
+      '<p class="note">The last 80 reveals. The full log is the Reveal Log tab in TD - Band App.</p>' : '<div class="card"><div class="empty">Nobody has revealed anything yet.</div></div>';
+  }
+  $('bandList').addEventListener('click', (e) => {
+    if (bandView !== 'info') return;
+    const t = e.target.closest('[data-itab]'); if (t) { infoTab = t.dataset.itab; renderInfo(); return; }
+    const r = e.target.closest('[data-rv]'); if (r) { reveal(r.dataset.rv); return; }
+    const h = e.target.closest('[data-hiderv]'); if (h) { hideSecret(h.dataset.hiderv); return; }
+    const c = e.target.closest('[data-copyrv]'); if (c) { copyText((RV[c.dataset.copyrv] || {}).v, 'Copied value'); return; }
+    const u = e.target.closest('[data-copy="user"]'); if (u) { copyText(infoData.logins[Number(u.dataset.i)].user, 'Username'); return; }
+    const b = e.target.closest('[data-ix]'); if (!b) return;
+    if (b.dataset.ix === 'retry') { infoData = null; renderInfo(); } else if (b.dataset.ix === 'edit') myInfoForm(b.dataset.name);
+  });
+  $('sheet').addEventListener('click', async (e) => {
+    if (!$('ixSheet')) return;
+    const b = e.target.closest('[data-ix]'); if (!b) return;
+    if (b.dataset.ix === 'close') { closeSheet(); return; }
+    if (b.dataset.ix === 'save') {
+      const name = b.dataset.name, p = { name, legal: $('miLegal').value.trim(), email: $('miEmail').value.trim(), phone: $('miPhone').value.trim(), pro: $('miPro').value.trim(), ipi: $('miIpi').value.trim() };
+      const was = infoData.people.find((x) => x.name === name);
+      if (!was.onFile && !p.legal) { $('ixErr').textContent = 'Add a legal name first.'; return; }
+      b.disabled = true;
+      try { await call('tdSaveMyInfo', [p]); toast('Details saved'); closeSheet(); Object.keys(RV).forEach(hideSecret); infoData = null; renderInfo(); }
+      catch (er) { if (handleAuthError(er)) return; $('ixErr').textContent = er.message; b.disabled = false; }
+    }
   });
 
   // ================= TASKS =================
