@@ -189,6 +189,7 @@
     <div class="hi">Shows</div>
     <div class="seg" id="showsSeg">
       <button data-v="shows" class="on">Shows</button>
+      <button data-v="ct">Contacts</button>
       <button data-v="pipe">Pipeline<span class="dot" id="pipeDot" hidden style="background:var(--red);color:#fff;border-radius:9px;font-size:11px;padding:0 6px;margin-left:4px"></span></button>
     </div>
     <div id="showsMain">
@@ -197,6 +198,7 @@
     <div id="showList"></div>
     <div class="stale" id="showsStale"></div>
     </div>
+    <div id="ctView" hidden></div>
     <div id="pipeView" hidden>
       <input type="text" id="pipeSearch" placeholder="Search band, venue, city, promoter">
       <div class="chips" id="pipeChips"></div>
@@ -354,7 +356,7 @@
     $('gigsTabBtn').hidden = !(signed && isAdmin());
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
-  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : loadShows()); if (t === 'band') loadBand(); }
+  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : loadShows()); if (t === 'band') loadBand(); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -373,7 +375,7 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; relData = null; ctData = null; scanData = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
     $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
@@ -1254,6 +1256,7 @@
       store.set(SCACHE, { who: session.name, data: showsData });
       $('showsStale').textContent = 'Updated just now';
       renderShows(); updateShowDot(); show('app');
+      const ctb = $('showsSeg').querySelector('[data-v="ct"]'); if (ctb) ctb.hidden = !canShow('contacts_view');
       if (openKey && !$('sheetBg').hidden && $('showSheet')) renderShowSheet();
     } catch (e) {
       if (handleAuthError(e)) return;
@@ -1578,9 +1581,9 @@
   function setShowsView(v) {
     showsView = v;
     $('showsSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    $('showsMain').hidden = v !== 'shows'; $('pipeView').hidden = v !== 'pipe';
+    $('showsMain').hidden = v !== 'shows'; $('pipeView').hidden = v !== 'pipe'; $('ctView').hidden = v !== 'ct';
     show('app');
-    if (v === 'pipe') loadLeads(); else loadShows();
+    if (v === 'pipe') loadLeads(); else if (v === 'ct') renderContacts(); else loadShows();
   }
   async function loadLeads() {
     $('pipeErr').textContent = '';
@@ -2271,7 +2274,8 @@
   // ---------- MUSIC ----------
   function renderMusic() {
     const d = musicData || { songs: [], setlists: [] };
-    let h = '<div class="seg" id="musicSeg"><button data-mv="sets" class="' + (musicView === 'sets' ? 'on' : '') + '">Setlists</button><button data-mv="songs" class="' + (musicView === 'songs' ? 'on' : '') + '">Songs</button></div>';
+    let h = '<div class="seg" id="musicSeg"><button data-mv="sets" class="' + (musicView === 'sets' ? 'on' : '') + '">Setlists</button><button data-mv="songs" class="' + (musicView === 'songs' ? 'on' : '') + '">Songs</button><button data-mv="rel" class="' + (musicView === 'rel' ? 'on' : '') + '">Releases</button></div>';
+    if (musicView === 'rel') { $('bandList').innerHTML = h + releaseListHtml(); return; }
     if (musicView === 'sets') {
       if (bandOK('setlists')) h += '<button class="btn ghost small" data-bx="newSet" style="margin:6px 0">+ Setlist</button>';
       h += card('Setlists', d.setlists.length, d.setlists.map((s) => {
@@ -2452,6 +2456,8 @@
     const st = e.target.closest('[data-set]'); if (st) { openSet(st.dataset.set); return; }
     const sg = e.target.closest('[data-song]'); if (sg) { openSong(sg.dataset.song); return; }
     const po = e.target.closest('[data-post]'); if (po) { openPost(po.dataset.post); return; }
+    const rl = e.target.closest('[data-rel]'); if (rl) { openRelease(rl.dataset.rel); return; }
+    const rxn = e.target.closest('[data-rx="new"]'); if (rxn) { releaseForm(null); return; }
     const ch = e.target.closest('#contentChips .chip'); if (ch) { contentFilter = ch.dataset.f; renderContent(); return; }
     const b = e.target.closest('[data-bx]'); if (!b) return;
     if (b.dataset.bx === 'newSet') openSet(null); else if (b.dataset.bx === 'newSong') openSong(null); else if (b.dataset.bx === 'newPost') openPost(null, true);
@@ -2677,7 +2683,7 @@
     else if (x.src === 'approve' || x.src === 'claim') { goTab('band'); setBandView('content'); if (!contentData) contentData = await call('tdContent'); openPost(x.row); }
     else if (x.src === 'request') goTab('cal');
     else if (x.src === 'lead') { goTab('shows'); setShowsView('pipe'); if (!leadsData) leadsData = await call('tdLeads'); openLead(x.row); }
-    else if (x.src === 'release') { goTab('band'); setBandView('music'); toast('Releases are coming in the next app update'); }
+    else if (x.src === 'release') openRelease(x.rel);
   }
 
   $('taskList').addEventListener('click', (e) => {
@@ -2818,6 +2824,164 @@
     const p = e.target.closest('[data-rp]'); if (p) { rp.preset = p.dataset.rp; if (rp.preset !== 'custom') runReport(); else renderReport(); return; }
     if (e.target.closest('[data-rprun]')) { if (rp.preset === 'custom') { rp.from = $('rpFrom').value; rp.to = $('rpTo').value; if (!rp.from || !rp.to) { toast('Pick both dates'); return; } } runReport(); return; }
     if (e.target.closest('[data-rpcopy]')) { const txt = reportText(); try { await navigator.clipboard.writeText(txt); toast('Summary copied'); } catch (er) { openSheet('<h3>Summary</h3><textarea style="min-height:240px">' + esc(txt) + '</textarea><button class="btn ghost" onclick="this.closest(\'.sheet-bg\').hidden=true">Close</button>'); } }
+  });
+
+  // ================= RELEASES (Band → Music → Releases) + CONTACTS (Shows → Contacts) — phase 8c =================
+  // tdReleases -> {releases:[{id,title,type,status,date,art,notes,steps:[{key,phase,label,due,done,by,at,note}],done}], statuses, types, phases, canEdit}
+  // tdSaveRelease({id?,title,type,status,date,art,notes}) -> id   tdToggleReleaseStep(id,step,done,note)   tdDeleteRelease(id)[admin]
+  // tdContacts -> {contacts:[{row,name,type,subtype,person,email,phone,site,platform,handle,address,city,state,genre,genre2,capacity,cost,division,status,last,next,nextFor,source,notes}], lists{types,statuses,divisions}, canEdit, sheetUrl}
+  // tdLogContact(row,name,status,note)  tdSaveContact({row,origName,...fields}) -> row   tdScanStatus -> {on,last{when,found,made,archived,list[]}}  tdSetScan(on)  tdScanNow -> {made,found,archived}
+  let relData = null, ctData = null, ctQ = '', ctType = '', ctStatus = '', ctDiv = '', scanData = null;
+  const findRel = (id) => relData && relData.releases.find((r) => r.id === id);
+  async function loadReleases() { try { relData = await call('tdReleases'); } catch (e) { if (handleAuthError(e)) return; relData = { releases: [], statuses: [], types: [], phases: [], error: e.message }; } if (bandView === 'music' && musicView === 'rel') renderMusic(); }
+  function releaseListHtml() {
+    if (!relData) { loadReleases(); return '<div class="card"><div class="empty">Loading releases…</div></div>'; }
+    const R = relData.releases.slice().sort((a, b) => (a.status === 'Released') - (b.status === 'Released') || (a.date || '9999').localeCompare(b.date || '9999'));
+    return (relData.error ? '<div class="err">' + esc(relData.error) + '</div>' : '') + (relData.canEdit ? '<button class="btn ghost small" data-rx="new" style="margin:6px 0">+ Release</button>' : '') +
+      card('Releases', R.length, R.map((r) => { const next = r.steps.filter((x) => !x.done && x.due).sort((a, b) => a.due.localeCompare(b.due))[0], pct = Math.round(r.done / Math.max(1, r.steps.length) * 100);
+        return '<div class="task" data-rel="' + esc(r.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(r.title) + '</div><div class="m"><span>' + esc(r.type) + '</span><span>' + esc(r.status) + '</span>' +
+          (r.date ? '<span>out ' + esc(dL(r.date)) + ' ' + r.date.slice(0, 4) + '</span>' : '<span>no date yet</span>') + (next ? '<span>next: ' + esc(next.label) + ' ' + dueTag(next.due) + '</span>' : '') + '</div>' +
+          '<div style="height:6px;background:#2a2a30;border-radius:3px;margin-top:6px"><i style="display:block;height:6px;border-radius:3px;background:#c4a7f0;width:' + pct + '%"></i></div></div><div class="li-right note">' + r.done + '/' + r.steps.length + '</div></div>'; }).join('') ||
+        '<div class="empty">No releases yet.' + (relData.canEdit ? ' Tap + Release to start one, from demo to marketed release.' : '') + '</div>');
+  }
+  async function openRelease(id) {
+    if (!relData) { await loadReleases(); }
+    const r = findRel(id); if (!r) return;
+    const ed = relData.canEdit;
+    openSheet('<div id="rxSheet"><div class="row"><h3 style="flex:1;margin:0">' + esc(r.title) + '</h3><span class="badge" style="background:#2d2140;color:#c4a7f0;border-color:transparent">' + esc(r.status) + '</span></div>' +
+      '<p class="note">' + esc(r.type) + ' · ' + (r.date ? 'release date ' + esc(toDate(r.date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })) : 'no release date yet: set one to get due dates') + ' · ' + r.done + '/' + r.steps.length + ' steps</p>' +
+      '<div class="card"><h2>Artwork ideas</h2><div style="white-space:pre-wrap;font-size:14px">' + (r.art ? linkText(r.art) : '<span class="note">Nothing yet. Tap Edit to jot down artwork ideas, references and links.</span>') + '</div></div>' +
+      (relData.phases || []).map((ph) => { const xs = r.steps.filter((x) => x.phase === ph), d = xs.filter((x) => x.done).length;
+        return card(ph, d + '/' + xs.length, xs.map((x) => '<div class="task" style="align-items:center"><button class="tick' + (x.done ? ' done' : '') + '" data-rstep="' + esc(x.key) + '" data-id="' + esc(r.id) + '"' + (ed ? '' : ' disabled') + '>' + (x.done ? '✓' : '') + '</button>' +
+          '<div class="li-main"><div style="font-size:14px;' + (x.done ? 'color:var(--muted);text-decoration:line-through' : '') + '">' + esc(x.label) + '</div>' + (x.done && x.by ? '<div class="note">' + esc(x.by) + ' ' + esc(String(x.at).slice(5, 10)) + '</div>' : '') + '</div>' + (x.done ? '' : '<div class="li-right">' + dueTag(x.due) + '</div>') + '</div>').join('')); }).join('') +
+      (r.notes ? '<div class="card"><h2>Notes</h2><div style="white-space:pre-wrap;font-size:14px">' + esc(r.notes) + '</div></div>' : '') +
+      '<div class="row">' + (ed ? '<button class="btn ghost" data-rx="edit" data-id="' + esc(r.id) + '">Edit</button>' : '') + (isAdmin() ? '<button class="btn ghost" style="color:var(--red)" data-rx="del" data-id="' + esc(r.id) + '">Delete</button>' : '') + '</div>' +
+      '<div class="err" id="rxErr"></div><button class="btn ghost" data-rx="close" style="margin-top:10px">Close</button></div>');
+  }
+  function releaseForm(id) {
+    const r = id ? findRel(id) : { title: '', type: 'Single', status: 'Idea', date: '', art: '', notes: '' };
+    const o = (v, cur) => '<option' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>';
+    openSheet('<div id="rxSheet"><h3>' + (id ? 'Edit release' : 'New release') + '</h3><label class="f">Title</label><input type="text" id="rfTitle" value="' + esc(r.title) + '">' +
+      '<div class="row"><div style="flex:1"><label class="f">Type</label><select id="rfType">' + (relData.types || []).map((t) => o(t, r.type)).join('') + '</select></div><div style="flex:1"><label class="f">Stage</label><select id="rfStatus">' + (relData.statuses || []).map((t) => o(t, r.status)).join('') + '</select></div></div>' +
+      '<label class="f">Release date (sets every step’s due date)</label><input type="date" id="rfDate" value="' + esc(r.date || '') + '">' +
+      '<label class="f">Artwork ideas</label><textarea id="rfArt" rows="6" placeholder="Concepts, colors, references, photographer, links…">' + esc(r.art || '') + '</textarea>' +
+      '<label class="f">Notes</label><textarea id="rfNotes" rows="3">' + esc(r.notes || '') + '</textarea>' +
+      '<div class="err" id="rxErr"></div><div class="row"><button class="btn ghost" data-rx="' + (id ? 'back' : 'close') + '" data-id="' + esc(id || '') + '">Cancel</button><button class="btn" data-rx="save" data-id="' + esc(id || '') + '">Save</button></div></div>');
+  }
+
+  async function loadContacts() { try { ctData = await call('tdContacts'); } catch (e) { if (handleAuthError(e)) return; ctData = { contacts: [], lists: { types: [], statuses: [], divisions: [] }, error: e.message }; } if (showsView === 'ct') renderContacts(); }
+  function ctMatches() {
+    const q = ctQ.trim().toLowerCase();
+    return ctData.contacts.filter((c) => (!ctType || c.type === ctType) && (!ctStatus || c.status === ctStatus) && (!ctDiv || c.division === ctDiv) &&
+      (!q || [c.name, c.person, c.city, c.state, c.genre, c.genre2, c.notes, c.email, c.subtype].join(' ').toLowerCase().indexOf(q) > -1));
+  }
+  function ctListHtml() {
+    const L = ctMatches(), shown = L.slice(0, 120);
+    return '<p class="note">' + L.length + ' contact' + (L.length === 1 ? '' : 's') + (L.length > shown.length ? ' · showing the first ' + shown.length + ', search to narrow' : '') + '</p>' +
+      '<div class="card">' + (shown.map((c) => '<div class="task" data-ct="' + c.row + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(c.name) + '</div><div class="m">' + (c.type ? '<span>' + esc(c.type) + '</span>' : '') +
+        (c.city || c.state ? '<span>' + esc([c.city, c.state].filter(Boolean).join(', ')) + '</span>' : '') + (c.genre ? '<span>' + esc(c.genre) + '</span>' : '') + (c.last ? '<span>last ' + esc(c.last) + '</span>' : '') +
+        (c.next ? '<span style="color:var(--amber)">' + esc(c.nextFor || 'date') + ' ' + esc(c.next) + '</span>' : '') + '</div></div>' + (c.status ? '<span class="badge">' + esc(c.status) + '</span>' : '') + '</div>').join('') || '<div class="empty">No contacts match.</div>') + '</div>';
+  }
+  function renderContacts() {
+    const el = $('ctView');
+    if (!ctData) { el.innerHTML = '<div class="empty">Loading contacts…</div>'; loadContacts(); return; }
+    const C = ctData, types = (C.lists.types || []).filter((t) => C.contacts.some((c) => c.type === t));
+    const chip = (attr, val, cur, label) => '<button class="chip' + (cur === val ? ' on' : '') + '" ' + attr + '="' + esc(val) + '">' + esc(label) + '</button>';
+    el.innerHTML = (C.error ? '<div class="err">' + esc(C.error) + '</div>' : '') + (isAdmin() ? '<div class="card" id="scanBox"><h2>Deadline scan</h2><div class="empty">Loading…</div></div>' : '') +
+      '<input type="text" id="ctQ" placeholder="Search name, person, city, genre, notes" value="' + esc(ctQ) + '">' +
+      (C.canEdit ? '<button class="btn ghost small" data-cx="new" style="margin:0 0 6px">+ Contact</button>' : '') +
+      '<div class="chips">' + chip('data-ctt', '', ctType, 'All types') + types.map((t) => chip('data-ctt', t, ctType, t)).join('') + '</div>' +
+      '<div class="chips">' + chip('data-cts', '', ctStatus, 'Any status') + (C.lists.statuses || []).map((t) => chip('data-cts', t, ctStatus, t)).join('') + '</div>' +
+      (isAdmin() && (C.lists.divisions || []).length ? '<div class="chips">' + chip('data-ctd', '', ctDiv, 'All divisions') + C.lists.divisions.map((t) => chip('data-ctd', t, ctDiv, t)).join('') + '</div>' : '') +
+      '<div id="ctList">' + ctListHtml() + '</div>' + (C.sheetUrl ? '<a class="btn ghost small" style="text-decoration:none" href="' + esc(C.sheetUrl) + '" target="_blank" rel="noopener">Open TD - Contacts</a>' : '');
+    $('ctQ').oninput = (e) => { ctQ = e.target.value; $('ctList').innerHTML = ctListHtml(); };
+    if (isAdmin()) loadScan();
+  }
+  async function loadScan() { try { scanData = await call('tdScanStatus'); } catch (e) { if (handleAuthError(e)) return; scanData = { error: e.message }; } paintScan(); }
+  function paintScan() {
+    const el = $('scanBox'), R = scanData; if (!el || !R) return;
+    if (R.error) { el.innerHTML = '<h2>Deadline scan</h2><div class="err">' + esc(R.error) + '</div>'; return; }
+    el.innerHTML = '<h2><span>Deadline scan</span><label style="display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" id="scanOn" style="width:auto;margin:0"' + (R.on ? ' checked' : '') + '> ' + (R.on ? 'On' : 'Off') + '</label></h2>' +
+      '<p class="note">Every morning at 7 AM it reads TD - Contacts for dates in the next 60 days: the Next Date column, plus deadlines written in Notes right after deadline wording (“submissions close Dec 1”, “apply by Feb 28”). Each one becomes a High task for you, once, under ⏰ Deadlines.</p>' +
+      (R.last ? '<p class="note">Last scan ' + esc(R.last.when) + ': ' + R.last.found + ' date' + (R.last.found === 1 ? '' : 's') + ' found, ' + R.last.made + ' new task' + (R.last.made === 1 ? '' : 's') + (R.last.archived ? ', ' + R.last.archived + ' old junk task' + (R.last.archived === 1 ? '' : 's') + ' moved to the Scan Archive tab' : '') + '.</p>' +
+        (R.last.list && R.last.list.length ? '<p class="note">' + R.last.list.map(esc).join('<br>') + '</p>' : '') : '<p class="note">Hasn’t run yet.</p>') +
+      '<button class="btn ghost small" data-cx="scanNow">Scan now</button>';
+    $('scanOn').onchange = async (e) => { try { scanData = await call('tdSetScan', [e.target.checked]); toast(e.target.checked ? 'Deadline scan on: runs daily at 7 AM' : 'Deadline scan off'); paintScan(); } catch (er) { if (handleAuthError(er)) return; e.target.checked = !e.target.checked; toast(er.message); } };
+  }
+  const findCt = (row) => ctData.contacts.find((c) => c.row === Number(row));
+  function contactDetail(row) {
+    const c = findCt(row); if (!c) return;
+    const site = c.site ? (/^https?:/i.test(c.site) ? c.site : 'https://' + c.site) : '';
+    const kv = [['Type', [c.type, c.subtype].filter(Boolean).join(' · ')], ['Person', c.person]];
+    const kv2 = [['Social', [c.platform, c.handle].filter(Boolean).join(' ')], ['Where', [c.address, c.city, c.state].filter(Boolean).join(', ')], ['Genre', [c.genre, c.genre2].filter(Boolean).join(' / ')], ['Capacity', c.capacity], ['Room cost', c.cost],
+      ['Division', c.division], ['Last contacted', c.last], ['Next date', c.next ? c.next + (c.nextFor ? ' · ' + c.nextFor : '') : ''], ['Source', c.source]];
+    const row2 = (l, v) => v ? '<div class="k">' + esc(l) + '</div><div class="v">' + esc(v) + '</div>' : '';
+    openSheet('<div id="cxSheet"><div class="row"><h3 style="flex:1;margin:0">' + esc(c.name) + '</h3>' + (c.status ? '<span class="badge">' + esc(c.status) + '</span>' : '') + '</div>' +
+      '<div class="kv" style="margin-top:10px">' + kv.map((x) => row2(x[0], x[1])).join('') + (c.email ? '<div class="k">Email</div><div class="v"><a style="color:var(--blue)" href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a></div>' : '') +
+      (c.phone ? '<div class="k">Phone</div><div class="v"><a style="color:var(--blue)" href="tel:' + esc(c.phone) + '">' + esc(c.phone) + '</a></div>' : '') + (site ? '<div class="k">Website</div><div class="v"><a style="color:var(--blue)" href="' + esc(site) + '" target="_blank" rel="noopener">' + esc(c.site.replace(/^https?:\/\//, '')) + '</a></div>' : '') +
+      kv2.map((x) => row2(x[0], x[1])).join('') + '</div>' + (c.notes ? '<div class="card"><h2>Notes</h2><div style="white-space:pre-wrap;font-size:14px">' + linkText(c.notes) + '</div></div>' : '') +
+      (ctData.canEdit ? '<div class="card"><h2>Log outreach</h2><label class="f">New status</label><select id="clStatus"><option value="">Keep ' + esc(c.status || 'as is') + '</option>' + (ctData.lists.statuses || []).map((t) => '<option>' + esc(t) + '</option>').join('') + '</select>' +
+        '<label class="f">Note</label><input type="text" id="clNote" placeholder="Emailed about March dates"><button class="btn small" data-cx="log" data-row="' + c.row + '">Log it (sets last contacted to today)</button></div><button class="btn ghost" data-cx="edit" data-row="' + c.row + '">Edit contact</button>' : '') +
+      '<div class="err" id="cxErr"></div><button class="btn ghost" data-cx="close" style="margin-top:10px">Close</button></div>');
+  }
+  const CT_FORM = [['name', 'Name'], ['type', 'Type'], ['subtype', 'Subtype'], ['person', 'Contact person'], ['email', 'Email'], ['phone', 'Phone'], ['site', 'Website'], ['platform', 'Social platform'], ['handle', 'Social handle'],
+    ['city', 'City'], ['state', 'State'], ['genre', 'Genre'], ['capacity', 'Capacity'], ['cost', 'Room cost'], ['division', 'Division'], ['status', 'Status'], ['next', 'Next date'], ['nextFor', 'Next date is for'], ['notes', 'Notes']];
+  function contactForm(row) {
+    const c = row ? findCt(row) : { division: 'Twisted Dragon' }, L = ctData.lists;
+    const sel = (k, opts) => '<select id="cf_' + k + '"><option value="">—</option>' + opts.concat(c[k] && opts.indexOf(c[k]) < 0 ? [c[k]] : []).map((o) => '<option' + (o === c[k] ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select>';
+    openSheet('<div id="cxSheet"><h3>' + (row ? 'Edit contact' : 'New contact') + '</h3>' + CT_FORM.map(([k, l]) => '<label class="f">' + l + '</label>' + (k === 'type' ? sel(k, L.types || []) : k === 'status' ? sel(k, L.statuses || []) : k === 'division' ? sel(k, L.divisions || [])
+      : k === 'notes' ? '<textarea id="cf_notes" rows="4">' + esc(c.notes || '') + '</textarea>' : k === 'next' ? '<input type="date" id="cf_next" value="' + esc(c.next || '') + '">' : '<input type="text" id="cf_' + k + '" value="' + esc(c[k] || '') + '">')).join('') +
+      '<p class="note">Next date + what it’s for (a festival deadline, a follow-up) turns into a task for Garrett through the deadline scan.</p>' +
+      '<div class="err" id="cxErr"></div><div class="row"><button class="btn ghost" data-cx="' + (row ? 'back' : 'close') + '" data-row="' + (row || '') + '">Cancel</button><button class="btn" data-cx="save" data-row="' + (row || 0) + '">Save</button></div></div>');
+  }
+
+  $('sheet').addEventListener('click', async (e) => {
+    if (!$('rxSheet') && !$('cxSheet')) return;
+    const b = e.target.closest('[data-rstep],[data-rx],[data-cx]'); if (!b) return;
+    const err = (m) => { const el = $('rxErr') || $('cxErr'); if (el) el.textContent = m; else toast(m); };
+    try {
+      if (b.dataset.rstep) {
+        const r = findRel(b.dataset.id), x = r.steps.find((y) => y.key === b.dataset.rstep), done = !x.done;
+        x.done = done; x.by = session.name; x.at = new Date().toISOString().slice(0, 16); r.done = r.steps.filter((y) => y.done).length; openRelease(r.id);
+        try { await call('tdToggleReleaseStep', [r.id, x.key, done, null]); oiData = null; } catch (er) { if (handleAuthError(er)) return; toast(er.message); relData = null; await loadReleases(); openRelease(r.id); }
+        return;
+      }
+      const act = b.dataset.rx || b.dataset.cx, id = b.dataset.id, row = Number(b.dataset.row);
+      if (act === 'close') { closeSheet(); return; }
+      if (b.dataset.rx) {
+        if (act === 'edit') { releaseForm(id); return; }
+        if (act === 'back') { openRelease(id); return; }
+        if (act === 'del') { if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; return; } await call('tdDeleteRelease', [id]); relData = await call('tdReleases'); closeSheet(); renderMusic(); toast('Release deleted'); return; }
+        if (act === 'save') {
+          const p = { id: id || '', title: $('rfTitle').value.trim(), type: $('rfType').value, status: $('rfStatus').value, date: $('rfDate').value, art: $('rfArt').value, notes: $('rfNotes').value };
+          if (!p.title) return err('Give it a title.');
+          b.disabled = true; const nid = await call('tdSaveRelease', [p]); relData = await call('tdReleases'); oiData = null; renderMusic(); openRelease(nid || id); toast('Saved'); return;
+        }
+      } else {
+        if (act === 'edit') { contactForm(row); return; }
+        if (act === 'back') { contactDetail(row); return; }
+        if (act === 'log') {
+          const c = findCt(row), st = $('clStatus').value, note = $('clNote').value.trim(); b.disabled = true;
+          await call('tdLogContact', [row, c.name, st, note]); c.last = ymd(new Date()); if (st) c.status = st; if (note) c.notes = (c.notes ? c.notes + '\n' : '') + note;
+          toast('Logged'); contactDetail(row); if ($('ctList')) $('ctList').innerHTML = ctListHtml(); return;
+        }
+        if (act === 'save') {
+          const p = { row: row || 0, origName: row ? findCt(row).name : '' }; CT_FORM.forEach(([k]) => { p[k] = $('cf_' + k).value; });
+          if (!p.name.trim()) return err('Add a name.');
+          b.disabled = true; const r2 = await call('tdSaveContact', [p]); ctData = await call('tdContacts'); renderContacts(); contactDetail(r2 || row); toast('Saved'); return;
+        }
+      }
+    } catch (er) { if (handleAuthError(er)) return; b.disabled = false; err(er.message); }
+  });
+  document.addEventListener('click', async (e) => {
+    const inCt = e.target.closest('#ctView'); if (!inCt) return;
+    const c = e.target.closest('[data-ct]'); if (c) { contactDetail(c.dataset.ct); return; }
+    const t = e.target.closest('[data-ctt]'); if (t) { ctType = t.dataset.ctt; renderContacts(); return; }
+    const s2 = e.target.closest('[data-cts]'); if (s2) { ctStatus = s2.dataset.cts; renderContacts(); return; }
+    const d = e.target.closest('[data-ctd]'); if (d) { ctDiv = d.dataset.ctd; renderContacts(); return; }
+    const b = e.target.closest('[data-cx]'); if (!b) return;
+    if (b.dataset.cx === 'new') { contactForm(null); return; }
+    if (b.dataset.cx === 'scanNow') { b.disabled = true; toast('Scanning Contacts…'); try { const r = await call('tdScanNow'); toast(r.made + ' new task' + (r.made === 1 ? '' : 's') + ' from ' + r.found + ' deadline' + (r.found === 1 ? '' : 's') + (r.archived ? ' · ' + r.archived + ' archived' : '')); oiData = null; if (tasksData) loadTasks(); loadScan(); } catch (er) { if (handleAuthError(er)) return; b.disabled = false; toast(er.message); } }
   });
 
   // ================= TASKS =================
@@ -3132,11 +3296,11 @@
   // ---------- wire up ----------
   $('loginBtn').onclick = doLogin;
   $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : loadShows()) : tab === 'band' ? loadBand() : loadHome());
+  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : loadShows()) : tab === 'band' ? loadBand() : loadHome());
   $('menuBtn').onclick = () => { if (confirm('Sign out on this phone?')) signOut(); };
   $('openFull').onclick = () => { window.open(API_URL + '?k=' + encodeURIComponent(session.key), '_blank'); };
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => goTab(b.dataset.tab); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : loadShows()) : tab === 'band' ? loadBand() : loadHome()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : loadShows()) : tab === 'band' ? loadBand() : loadHome()); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
