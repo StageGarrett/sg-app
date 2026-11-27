@@ -118,6 +118,32 @@
   .adv-v{font-size:13px;color:#c8c8cf;margin-top:2px;word-break:break-word}
   .fab{position:fixed;right:max(16px, calc(50% - 264px));bottom:calc(84px + var(--safe-bot));width:54px;height:54px;border-radius:50%;
     background:var(--red);color:#fff;border:0;font-size:28px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.4);z-index:6}
+  /* tours (8g) */
+  .tw-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin:6px 0 12px}
+  .tw-cal .dw{font-size:10px;color:var(--muted);text-align:center}
+  .tw-cal .c{min-height:42px;border-radius:8px;background:var(--card);border:1px solid var(--line);padding:3px 4px;font-size:10px;line-height:1.2;cursor:pointer;overflow:hidden}
+  .tw-cal .c.x{background:transparent;border-color:transparent;cursor:default}
+  .tw-cal .c b{display:block;font-size:11px}
+  .tw-day{background:var(--card);border:1px solid var(--line);border-left:4px solid #3a404c;border-radius:12px;padding:10px 12px;margin:6px 0}
+  .tw-day .m{font-size:13px;color:var(--muted);margin-top:2px;display:flex;flex-wrap:wrap;gap:6px}
+  .tw-day.k-Show{border-left-color:var(--text)}.tw-day.k-Drive{border-left-color:var(--blue)}.tw-day.k-Blocked{border-left-color:var(--red)}
+  .tw-day.s-Confirmed{border-left-color:var(--green)}.tw-day.s-Pending{border-left-color:var(--amber)}
+  .tw-leg{font-size:12px;color:var(--muted);padding:0 0 0 10px}
+  .tw-leg.bad{color:var(--red);font-weight:700}
+  .tw-st{font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;white-space:nowrap;background:#2a2e38;color:var(--muted)}
+  .tw-st.Pitched,.tw-st.Drive{background:#16304f;color:var(--blue)}.tw-st.Waiting{background:#2b2550;color:#b8a7ff}
+  .tw-st.Pending{background:#3d3214;color:var(--amber)}.tw-st.Confirmed{background:#123826;color:var(--green)}.tw-st.Declined,.tw-st.Blocked{background:#43191d;color:#ff8a8d}
+  .tw-steps{display:flex;gap:4px;margin:0 0 12px}.tw-steps i{flex:1;height:4px;border-radius:2px;background:#2a2e38}.tw-steps i.on{background:var(--red)}
+  .tw-v{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+  .tw-v input[type=checkbox]{width:20px;height:20px;flex:none;margin-top:2px}
+  .tw-mail{background:#0d0d0f;border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0;font-size:12px;white-space:pre-wrap;max-height:220px;overflow:auto}
+  .tw-warn{background:#3d3214;color:#f1c77a;border-radius:10px;padding:8px 10px;font-size:13px;margin:6px 0}
+  .tw-bad{background:#43191d;color:#ff8a8d;border-radius:10px;padding:8px 10px;font-size:13px;margin:6px 0}
+  .tw-info{background:#16304f;color:#9cc3ff;border-radius:10px;padding:8px 10px;font-size:13px;margin:6px 0}
+  .linkbtn{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;padding:0;cursor:pointer;font-size:inherit}
+  .tw-money{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
+  .tw-money div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}
+  .tw-money small{display:block;color:var(--muted);font-size:10px}.tw-money b{font-size:15px}
 </style>
 </head>
 <body>
@@ -191,6 +217,7 @@
       <button data-v="shows" class="on">Shows</button>
       <button data-v="ct">Contacts</button>
       <button data-v="pipe">Pipeline<span class="dot" id="pipeDot" hidden style="background:var(--red);color:#fff;border-radius:9px;font-size:11px;padding:0 6px;margin-left:4px"></span></button>
+      <button data-v="tour">Tours</button>
     </div>
     <div id="showsMain">
     <div class="chips" id="showChips"></div>
@@ -199,6 +226,7 @@
     <div class="stale" id="showsStale"></div>
     </div>
     <div id="ctView" hidden></div>
+    <div id="tourView" hidden></div>
     <div id="pipeView" hidden>
       <input type="text" id="pipeSearch" placeholder="Search band, venue, city, promoter">
       <div class="chips" id="pipeChips"></div>
@@ -361,7 +389,7 @@
     $('gigsTabBtn').hidden = !(signed && isAdmin());
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
-  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : loadShows()); if (t === 'band') loadBand(); }
+  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours() : loadShows()); if (t === 'band') loadBand(); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -1594,9 +1622,9 @@
   function setShowsView(v) {
     showsView = v;
     $('showsSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    $('showsMain').hidden = v !== 'shows'; $('pipeView').hidden = v !== 'pipe'; $('ctView').hidden = v !== 'ct';
+    $('showsMain').hidden = v !== 'shows'; $('pipeView').hidden = v !== 'pipe'; $('ctView').hidden = v !== 'ct'; $('tourView').hidden = v !== 'tour';
     show('app');
-    if (v === 'pipe') loadLeads(); else if (v === 'ct') renderContacts(); else loadShows();
+    if (v === 'pipe') loadLeads(); else if (v === 'ct') renderContacts(); else if (v === 'tour') loadTours(); else loadShows();
   }
   async function loadLeads() {
     $('pipeErr').textContent = '';
@@ -3361,6 +3389,480 @@
     const b = e.target.closest('[data-cp]'); if (b) campAction(b);
   });
 
+  // ================= TOURS (Shows → Tours: tour planner, wizard, run view) — phase 8g =================
+  // Server: Tours.gs (API3_ tw*). Members can list/view runs and see support bands; everything else is admin-only.
+  const TW = { list: null, open: null, view: null, w: null, cal: false };
+  const TW_KINDS = ['Show', 'Drive', 'Off'];
+  const TW_AB = { Alabama: 'AL', Arizona: 'AZ', Arkansas: 'AR', California: 'CA', Colorado: 'CO', Illinois: 'IL', Indiana: 'IN', Iowa: 'IA', Kansas: 'KS', Kentucky: 'KY', Louisiana: 'LA', Michigan: 'MI', Minnesota: 'MN', Mississippi: 'MS', Missouri: 'MO', Montana: 'MT', Nebraska: 'NE', 'New Mexico': 'NM', 'North Dakota': 'ND', Ohio: 'OH', Oklahoma: 'OK', 'South Dakota': 'SD', Tennessee: 'TN', Texas: 'TX', Utah: 'UT', Wisconsin: 'WI', Wyoming: 'WY', Georgia: 'GA' };
+  const twAb = (s) => TW_AB[s] || s || '';
+  const twSt = (s) => '<span class="tw-st ' + esc(s || 'Open') + '">' + esc(s || 'Open') + '</span>';
+  const twDate = (d) => { const x = toDate(d); return x ? dayLabel(x) : esc(d || ''); };
+  const twRange = (a, b) => twDate(a) + ' – ' + twDate(b) + (a && String(a).slice(0, 4) !== String(new Date().getFullYear()) ? ' ' + String(a).slice(0, 4) : '');
+  const hrs = (h) => h == null ? '' : (h >= 1 ? Math.floor(h) + ' h ' + String(Math.round((h % 1) * 60)).padStart(2, '0') + 'm' : Math.round(h * 60) + ' min');
+  const twIsKC = (c) => /kansas city|overland park|olathe|independence|lee.?s summit/i.test(c || '');
+  const twErr = (e) => { if (handleAuthError(e)) return; toast(navigator.onLine === false ? 'You’re offline.' : (e && e.message) || 'Something went wrong'); };
+  const twBusy = (b, label) => { if (!b) return () => {}; const l = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="spin"></span>' + (label ? ' ' + esc(label) : ''); return () => { if (b.isConnected) { b.disabled = false; b.innerHTML = l; } }; };
+  const twSheet = (h) => openSheet('<div id="twSheet">' + h + '</div>');
+  const twBar = (n) => '<div class="tw-steps">' + [1, 2, 3, 4, 5].map((i) => '<i class="' + (i <= n ? 'on' : '') + '"></i>').join('') + '</div>';
+  const twSw = (id, on, label) => '<label class="row" style="gap:10px;margin:8px 0"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + ' style="width:20px;height:20px"><span style="font-size:14px">' + label + '</span></label>';
+  const twVal = (id) => { const e = $(id); return e ? e.value : ''; };
+
+  // ---------- list ----------
+  async function loadTours(force) {
+    const el = $('tourView');
+    if (TW.open) { if (force || !TW.view) twReloadRun(); else renderRun(); return; }
+    if (TW.list && !force) { renderTours(); return; }
+    if (!TW.list) el.innerHTML = '<div class="empty">Loading tour runs…</div>';
+    try { TW.list = await call('twList'); renderTours(); }
+    catch (e) { if (handleAuthError(e)) return; el.innerHTML = '<div class="err">' + esc(navigator.onLine === false ? 'You’re offline.' : e.message) + '</div>'; }
+  }
+  function renderTours() {
+    const el = $('tourView'), L = TW.list || { runs: [] }, adm = !!L.admin;
+    const runs = (L.runs || []).filter((r) => r.status !== 'Template'), tpl = (L.runs || []).filter((r) => r.status === 'Template');
+    const card = (r) => {
+      const c = r.counts || {};
+      const chips = ['Confirmed', 'Pending', 'Waiting', 'Pitched', 'Open'].filter((k) => c[k]).map((k) => twSt(k) + ' <b style="font-size:12px">' + c[k] + '</b>').join(' ');
+      return '<div class="task" data-tw="open" data-id="' + esc(r.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(r.name) +
+        (r.status === 'Draft' ? ' <span class="badge">Draft</span>' : '') + '</div>' +
+        '<div class="m"><span>' + twRange(r.start, r.end) + '</span><span>' + (r.showDays || 0) + ' show day' + (r.showDays === 1 ? '' : 's') + '</span>' + (r.past ? '<span>Finished</span>' : '') + '</div>' +
+        '<div class="m">' + (chips || '<span>No dates yet</span>') + '</div>' +
+        (r.pending ? '<div class="m"><span class="badge amb">' + r.pending + ' offer' + (r.pending > 1 ? 's' : '') + ' to approve</span></div>' : '') +
+        (r.toQueue && adm ? '<div class="m"><span class="badge st">' + r.toQueue + ' pitch' + (r.toQueue > 1 ? 'es' : '') + ' to review</span></div>' : '') + '</div></div>';
+    };
+    el.innerHTML = (adm ? '<button class="btn" data-tw="new" style="margin:8px 0 4px">+ New tour run</button>' : '') +
+      '<div class="card">' + (runs.map(card).join('') || '<div class="empty">No tour runs yet.' + (adm ? ' Tap “New tour run” to plan one.' : '') + '</div>') + '</div>' +
+      (tpl.length && adm ? '<div class="group-h">Templates</div><div class="card">' + tpl.map((r) => '<div class="task"><div class="li-main"><div class="t">' + esc(r.name) + '</div><div class="m"><span>' + (r.showDays || 0) + ' shows</span><span>from ' + twRange(r.start, r.end) + '</span></div></div>' +
+        '<button class="btn ghost small" data-tw="useTpl" data-id="' + esc(r.id) + '">Use</button></div>').join('') + '</div>' : '');
+  }
+
+  // ---------- wizard ----------
+  function twWizard(pre) {
+    pre = pre || {};
+    TW.w = { step: 1, text: '', name: '', start: '', end: '', shows: '', maxDrive: 8, states: '', capMin: '', capMax: '', anchors: [], options: { fans: false, merch: false, weather: true }, template: pre.template || '', plan: null };
+    twStep();
+  }
+  function twStep() { const s = TW.w.step; if (s === 1) return twStep1(); if (s === 2) return twStep2(); if (s === 3) return twStep3(); if (s === 4) return twStep4(); return twStep5(); }
+  function twRead1() {
+    const w = TW.w; if (!$('tw_text')) return;
+    Object.assign(w, { text: twVal('tw_text'), name: twVal('tw_name').trim(), start: twVal('tw_start'), end: twVal('tw_end'), shows: twVal('tw_shows'), maxDrive: twVal('tw_drive'),
+      states: twVal('tw_states'), capMin: twVal('tw_cmin'), capMax: twVal('tw_cmax') });
+    if ($('tw_tpl')) w.template = twVal('tw_tpl');
+    ['fans', 'merch', 'weather'].forEach((k) => { const e = $('tw_o_' + k); if (e) w.options[k] = e.checked; });
+    w.anchors = [...document.querySelectorAll('#twSheet .tw-anc')].map((r) => ({ date: r.querySelector('[data-k=date]').value, city: r.querySelector('[data-k=city]').value.trim(), state: r.querySelector('[data-k=state]').value.trim(),
+      venue: r.querySelector('[data-k=venue]').value.trim(), confirmed: r.querySelector('[data-k=conf]').checked })).filter((a) => a.date || a.city);
+  }
+  function twAncRow(a) {
+    a = a || {};
+    return '<div class="tw-anc card" style="padding:10px;margin:8px 0"><div class="row"><div style="flex:1"><label class="f">Date</label><input type="date" data-k="date" value="' + esc(a.date || '') + '"></div>' +
+      '<div style="flex:1"><label class="f">Venue (optional)</label><input type="text" data-k="venue" value="' + esc(a.venue || '') + '"></div></div>' +
+      '<div class="row"><div style="flex:2"><label class="f">City</label><input type="text" data-k="city" value="' + esc(a.city || '') + '"></div><div style="flex:1"><label class="f">State</label><input type="text" data-k="state" value="' + esc(a.state || '') + '" placeholder="CO"></div></div>' +
+      '<div class="row"><label class="row" style="gap:8px;flex:1;font-size:14px"><input type="checkbox" data-k="conf"' + (a.confirmed ? ' checked' : '') + ' style="width:20px;height:20px">Already confirmed</label><button class="btn ghost small" data-tw="rmAnc">Remove</button></div></div>';
+  }
+  function twStep1() {
+    const w = TW.w, tpls = TW.list ? (TW.list.runs || []).filter((r) => r.status === 'Template') : [];
+    twSheet('<h3>New tour run</h3>' + twBar(1) + '<p class="note">Describe the run in your own words, then tap “Fill in from this”. Check the fields underneath before drafting the route.</p>' +
+      '<label class="f">What do you want out of this run?</label><textarea id="tw_text" placeholder="5 shows, Midwest, mid-March, rock rooms ~200 cap, max 8 hours driving">' + esc(w.text) + '</textarea>' +
+      '<button class="btn ghost" data-tw="parse">Fill in from this</button>' +
+      (tpls.length ? '<label class="f" style="display:block;margin-top:10px">Or start from a saved run</label><select id="tw_tpl"><option value="">(none)</option>' + tpls.map((t) => '<option value="' + esc(t.id) + '"' + (w.template === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
+      '<label class="f" style="display:block;margin-top:10px">Run name</label><input type="text" id="tw_name" value="' + esc(w.name) + '" placeholder="Spring Midwest run">' +
+      '<div class="row"><div style="flex:1"><label class="f">Start</label><input type="date" id="tw_start" value="' + esc(w.start) + '"></div><div style="flex:1"><label class="f">End</label><input type="date" id="tw_end" value="' + esc(w.end) + '"></div></div>' +
+      '<div class="row"><div style="flex:1"><label class="f">Shows (blank = every date)</label><input type="text" inputmode="numeric" id="tw_shows" value="' + esc(w.shows) + '"></div><div style="flex:1"><label class="f">Max drive / day (hrs)</label><input type="text" inputmode="decimal" id="tw_drive" value="' + esc(w.maxDrive) + '"></div></div>' +
+      '<label class="f">States (blank = anywhere within the drive limit of KC)</label><input type="text" id="tw_states" value="' + esc(w.states) + '" placeholder="Kansas, Nebraska, Iowa">' +
+      '<div class="row"><div style="flex:1"><label class="f">Room capacity from</label><input type="text" inputmode="numeric" id="tw_cmin" value="' + esc(w.capMin) + '"></div><div style="flex:1"><label class="f">to</label><input type="text" inputmode="numeric" id="tw_cmax" value="' + esc(w.capMax) + '"></div></div>' +
+      '<p class="note">Home base: Kansas City. Drives over 6 hours get a no-show drive day, and that day is the rest day. Blackout dates from the band calendar are skipped.</p>' +
+      '<div class="group-h">Anchor shows</div><p class="note" style="margin:2px 0">Lock key dates (like a support slot). The wizard routes the rest of the run around them.</p>' +
+      '<div id="twAncs">' + w.anchors.map(twAncRow).join('') + '</div><button class="btn ghost small" data-tw="addAnc">+ Add anchor</button>' +
+      '<div class="group-h">Options</div>' + twSw('tw_o_fans', w.options.fans, 'Prioritise fan cities (Audience by City)') + twSw('tw_o_merch', w.options.merch, 'Merch planning (stock vs. expected crowds)') + twSw('tw_o_weather', w.options.weather, 'Weather and road alerts on drive days') +
+      '<div class="row" style="margin-top:12px"><button class="btn ghost" data-tw="close">Cancel</button><button class="btn" data-tw="draft">Draft the route</button></div>');
+  }
+  async function twParse(b) {
+    twRead1(); const w = TW.w;
+    if (!w.text.trim()) { toast('Type a description first'); return; }
+    const done = twBusy(b);
+    try {
+      const p = await call('twParse', [w.text]);
+      if (p.start && !w.start) w.start = p.start; if (p.end && !w.end) w.end = p.end;
+      if (p.shows) w.shows = p.shows; if (p.maxDrive) w.maxDrive = p.maxDrive;
+      if (p.capMin) { w.capMin = p.capMin; w.capMax = p.capMax; }
+      const st = (p.states || []).concat((p.cities || []).map((c) => c.state)).filter((x, i, a) => x && a.indexOf(x) === i);
+      if (st.length) w.states = st.join(', ');
+      w.cities = p.cities || []; w.kc = p.kc;
+      twStep1(); toast('Filled in. Check the fields, then draft the route.');
+    } catch (e) { done(); twErr(e); }
+  }
+  function twPayload() {
+    const w = TW.w;
+    return { text: w.text, name: w.name, start: w.start, end: w.end, shows: w.shows, maxDrive: w.maxDrive, states: String(w.states || '').split(/\s*,\s*/).filter(Boolean),
+      capMin: w.capMin, capMax: w.capMax, anchors: w.anchors, options: w.options, cities: w.cities || [], kc: !!w.kc };
+  }
+  async function twDraftRoute(b) {
+    twRead1(); const w = TW.w, tpl = w.template;
+    if (!w.start) { toast('Pick a start date'); return; }
+    if (!tpl && !w.end) { toast('Pick an end date'); return; }
+    const done = twBusy(b, 'Routing…');
+    try {
+      if (tpl) {
+        const t = await call('twFromTemplate', [tpl, w.start]);
+        w.end = t.end; w.plan = { days: t.days || [], warnings: t.warnings || [] }; w.templateOf = tpl;
+        if (!w.name && t.base) w.name = String(t.base.name || '').replace(/ \(template\)$/, '');
+      } else w.plan = await call('twPlan', [twPayload()]);
+      w.plan.days = w.plan.days || [];
+      w.plan.days.forEach((d) => (d.venues || []).forEach((v, i) => { if (v.picked == null) v.picked = (i === 0 && !!v.email) || !!v.anchor; }));
+      w.step = 2; twStep();
+    } catch (e) { done(); twErr(e); }
+  }
+  function twRouteRow(d, i) {
+    const lock = d.anchor, D = TW.w.plan.days;
+    const leg = d.kind === 'Show' && d.leg ? '<div class="tw-leg' + (d.leg.hours > 6 && (D[i - 1] || {}).kind !== 'Drive' ? ' bad' : '') + '">↳ ' + hrs(d.leg.hours) + ' · ' + esc(d.leg.miles) + ' mi from the last stop (est.)</div>' : '';
+    const kinds = d.kind === 'Blocked' ? ['Blocked'] : TW_KINDS;
+    return '<div class="tw-day k-' + esc(d.kind) + '"><div class="row" style="gap:6px;flex-wrap:wrap"><div style="width:92px;flex:none"><b style="font-size:13px">' + twDate(d.date) + '</b>' + (lock ? '<div class="note" style="color:var(--amber)">🔒 anchor</div>' : '') + '</div>' +
+      '<select data-twk="' + i + '" style="width:96px;flex:none;padding:6px;margin:0"' + (lock || d.kind === 'Blocked' ? ' disabled' : '') + '>' + kinds.map((k) => '<option' + (k === d.kind ? ' selected' : '') + '>' + k + '</option>').join('') + '</select>' +
+      (lock ? '' : '<button class="icon-btn" data-tw="nudge" data-i="' + i + '" data-dir="-1" aria-label="Move up">↑</button><button class="icon-btn" data-tw="nudge" data-i="' + i + '" data-dir="1" aria-label="Move down">↓</button>') + '</div>' +
+      (d.kind === 'Show' ? '<div class="row" style="gap:6px"><input type="text" data-twc="' + i + '" value="' + esc(d.city || '') + '" placeholder="City" style="flex:1;padding:8px;margin:6px 0 0"' + (lock ? ' disabled' : '') + '>' +
+        '<input type="text" data-tws="' + i + '" value="' + esc(d.state ? twAb(d.state) : '') + '" placeholder="ST" style="width:64px;flex:none;padding:8px;margin:6px 0 0"' + (lock ? ' disabled' : '') + '></div>'
+        : '<div class="note" style="margin-top:4px">' + esc(d.why || (d.kind === 'Off' ? 'Open / rest' : '')) + '</div>') +
+      (d.kc ? '<div class="note" style="color:var(--amber)">KC date: counts toward the 4-a-year cap unless it’s a national support slot</div>' : '') + '</div>' + leg;
+  }
+  function twStep2() {
+    const P = TW.w.plan, shows = P.days.filter((d) => d.kind === 'Show').length;
+    twSheet('<h3>Draft route</h3>' + twBar(2) + '<p class="note">' + shows + ' show' + (shows === 1 ? '' : 's') + ' over ' + P.days.length + ' days. Use ↑ ↓ to swap a day with its neighbour, change a day’s type, or type a different city. Drive times are estimates until the run is saved.</p>' +
+      (P.warnings || []).map((x) => '<div class="tw-warn">' + esc(x) + '</div>').join('') +
+      '<div>' + P.days.map(twRouteRow).join('') + '</div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn ghost" data-tw="step" data-n="1">Back</button><button class="btn ghost" data-tw="recheck">Recheck drives</button></div>' +
+      '<button class="btn" data-tw="step" data-n="3" style="margin-top:8px">Pick venues</button>');
+  }
+  function twSwapPlan(a, b) {
+    const D = TW.w.plan.days, K = ['kind', 'city', 'state', 'venues', 'why', 'kc', 'leg', 'fans'];
+    if (D[a].anchor || D[b].anchor) { toast('Anchor dates are locked'); return; }
+    if (D[a].kind === 'Blocked' || D[b].kind === 'Blocked') { toast('Blackout days stay put'); return; }
+    const x = {}; K.forEach((k) => x[k] = D[a][k]); K.forEach((k) => D[a][k] = D[b][k]); K.forEach((k) => D[b][k] = x[k]);
+    twRecheck();
+  }
+  async function twRecheck(b) {
+    const P = TW.w.plan, D = P.days, shows = D.filter((d) => d.kind === 'Show' && d.city);
+    const done = twBusy(b);
+    try { const legs = await call('twLegs', [shows.map((d) => ({ city: d.city, state: d.state }))]); shows.forEach((d, n) => d.leg = (legs || [])[n]); } catch (e) { if (handleAuthError(e)) return; }
+    const warn = [];
+    shows.forEach((d) => { const i = D.indexOf(d); if (d.leg && d.leg.hours > 6 && !(D[i - 1] && D[i - 1].kind === 'Drive')) warn.push(dayLabel(toDate(d.date)) + ': ' + hrs(d.leg.hours) + ' drive with no drive day before it.'); });
+    P.warnings = warn; done();
+    if (TW.w.step === 2) twStep2();
+  }
+  async function twSetCity(i) {
+    const d = TW.w.plan.days[i];
+    const c = document.querySelector('#twSheet [data-twc="' + i + '"]'), s = document.querySelector('#twSheet [data-tws="' + i + '"]');
+    d.city = c ? c.value.trim() : d.city; d.state = s ? s.value.trim() : d.state;
+    if (!(d.city && d.state)) return;
+    try { d.venues = await call('twCityVenues', [d.city, d.state, TW.w.capMin, TW.w.capMax]) || []; d.venues.forEach((v, n) => v.picked = n === 0 && !!v.email); } catch (e) { if (handleAuthError(e)) return; d.venues = []; }
+    d.kc = twIsKC(d.city); twRecheck();
+  }
+  function twStep3() {
+    const all = TW.w.plan.days, D = all.filter((d) => d.kind === 'Show');
+    twSheet('<h3>Pick venues</h3>' + twBar(3) + '<p class="note">From TD - Contacts, best fit first. Tick more than one to pitch several rooms for the same night; the first to confirm wins and the wizard drafts passes for the rest.</p>' +
+      D.map((d) => { const i = all.indexOf(d); return '<div class="card" style="padding:10px 12px"><div class="row"><b style="flex:1">' + twDate(d.date) + ' · ' + esc(d.city || '') + (d.state ? ', ' + esc(twAb(d.state)) : '') + '</b>' + (d.anchor ? '<span class="badge amb">anchor</span>' : '') + '</div>' +
+        ((d.venues || []).map((v, n) => '<label class="tw-v"><input type="checkbox" data-twv="' + i + ':' + n + '"' + (v.picked ? ' checked' : '') + (v.email ? '' : ' disabled') + '>' +
+          '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">' + esc(v.name) + ' <span class="note">fit ' + esc(v.score) + '</span></div>' +
+          '<div class="note" style="display:flex;flex-wrap:wrap;gap:4px 10px"><span>' + (v.cap ? 'Cap ' + esc(v.cap) : 'Cap ?') + '</span><span>' + esc(v.person || 'No contact name') + '</span><span>' + (v.email ? esc(v.email) : '<b style="color:var(--red)">no email</b>') + '</span>' +
+          '<span>' + (v.last ? 'Last contacted ' + esc(v.last) : 'Never contacted') + '</span>' + (v.status ? '<span>' + esc(v.status) + '</span>' : '') + (v.deal ? '<span>' + esc(v.deal) + '</span>' : '') + '</div></div></label>').join('') ||
+          '<div class="note" style="padding:8px 0">No venues on file for this city. You can still save the date and add venues later from the run.</div>') + '</div>'; }).join('') +
+      '<div class="row" style="margin-top:12px"><button class="btn ghost" data-tw="step" data-n="2">Back</button><button class="btn" data-tw="create">Save run &amp; draft emails</button></div>');
+  }
+  async function twCreateRun(b) {
+    const w = TW.w; if (!w.name) w.name = 'Tour ' + dayLabel(toDate(w.start));
+    const done = twBusy(b, 'Saving…');
+    try {
+      const p = Object.assign(twPayload(), { templateOf: w.templateOf || '', days: w.plan.days.map((d) => ({ date: d.date, kind: d.kind, city: d.city, state: d.state, anchor: !!d.anchor,
+        confirmed: !!(w.anchors.find((a) => a.date === d.date) || {}).confirmed, why: d.why || '', venueName: d.venueName || '',
+        venues: (d.venues || []).filter((v) => v.picked).map((v) => ({ row: v.row, name: v.name, email: v.email, person: v.person, city: v.city, state: v.state, deal: v.deal, picked: true })) })) });
+      const r = await call('twCreate', [p]);
+      w.runId = r.id; TW.list = null;
+      w.drafts = await call('twDrafts', [r.id]) || []; w.drafts.forEach((x) => x.ok = true);
+      w.step = 4; w.fromView = false; twStep();
+    } catch (e) { done(); twErr(e); }
+  }
+  function twStep4() {
+    const w = TW.w, D = w.drafts || [];
+    twSheet('<h3>Review pitch emails</h3>' + (w.fromView ? '' : twBar(4)) + '<p class="note">' + D.length + ' draft' + (D.length === 1 ? '' : 's') + '. Edit anything. Ticked ones go to the Draft Queue, become drafts in the band mailbox, and wait in Mail for you to send. Nothing sends on its own. Unticked ones stay in the run to queue later.</p>' +
+      (D.map((x, i) => '<div class="card" style="padding:10px 12px"><label class="row" style="gap:8px"><input type="checkbox" data-twd="' + i + '"' + (x.ok ? ' checked' : '') + ' style="width:20px;height:20px"><b>' + twDate(x.date) + ' · ' + esc(x.venue) + '</b></label>' +
+        (x.note ? '<div class="tip"><b>Note for you (not sent):</b> ' + esc(x.note) + '</div>' : '') +
+        '<label class="f">To</label><input type="text" data-twf="' + i + ':to" value="' + esc(x.to) + '" autocomplete="off">' +
+        '<label class="f">Subject</label><input type="text" data-twf="' + i + ':subject" value="' + esc(x.subject) + '" autocomplete="off">' +
+        '<label class="f">Email</label><textarea data-twf="' + i + ':body" style="min-height:220px">' + esc(x.body) + '</textarea></div>').join('') || '<div class="empty">No pitches to draft (no venues with an email were picked).</div>') +
+      '<div class="row" style="margin-top:12px">' + (w.fromView ? '<button class="btn ghost" data-tw="close">Close</button>' : '') + '<button class="btn" data-tw="queue">Queue ' + (D.length ? 'ticked ' : '') + 'drafts</button></div>');
+  }
+  async function twQueueDrafts(b) {
+    const w = TW.w, items = (w.drafts || []).filter((x) => x.ok).map((x) => ({ pitchId: x.pitchId, to: x.to, subject: x.subject, note: x.note, body: x.body }));
+    const done = twBusy(b);
+    try {
+      const r = items.length ? await call('twQueue', [w.runId, items]) : { queued: 0 };
+      w.queued = (r && r.queued) || 0;
+      if (w.fromView) { closeSheet(); toast(w.queued + ' draft' + (w.queued === 1 ? '' : 's') + ' queued. Send them from Mail.'); twReloadRun(); return; }
+      w.step = 5; twStep();
+    } catch (e) { done(); twErr(e); }
+  }
+  function twStep5() {
+    const w = TW.w;
+    twSheet('<h3>Run created</h3>' + twBar(5) + '<p>' + esc(w.name) + ' is saved under Shows › Tours.</p>' +
+      '<p class="note">' + (w.queued ? w.queued + ' pitch draft' + (w.queued === 1 ? ' is' : 's are') + ' in the Draft Queue. The band mailbox script turns them into drafts within the hour; review and send them from <b>Mail</b>.' : 'No drafts were queued yet; queue them from the run whenever you’re ready.') + '</p>' +
+      '<p class="note">Replies are matched every hour. Offered dates show as Pending until you approve them. Day 7 bumps get drafted for you, and Day 14 adds a call/DM task.</p>' +
+      '<div class="row" style="margin-top:12px"><button class="btn ghost" data-tw="done">Done</button><button class="btn" data-tw="open" data-id="' + esc(w.runId) + '">Open the run</button></div>');
+  }
+
+  // ---------- run view ----------
+  function twOpen(id) { TW.open = id; TW.view = null; closeSheet(); if (tab !== 'shows' || showsView !== 'tour') { if (tab !== 'shows') goTab('shows'); setShowsView('tour'); } else twReloadRun(); }
+  async function twReloadRun() {
+    if (!TW.open) return;
+    if (!TW.view) renderRun();
+    try { TW.view = await call('twView', [TW.open]); }
+    catch (e) { if (handleAuthError(e)) return; toast(e.message); TW.open = null; TW.view = null; loadTours(); return; }
+    if (tab === 'shows' && showsView === 'tour' && TW.open) renderRun();
+  }
+  const twOffersOn = (date) => ((TW.view && TW.view.pitches) || []).filter((p) => p.status === 'Offer' && (p.offered || []).indexOf(date) > -1);
+  const twDaySt = (d) => d.kind === 'Show' ? (twOffersOn(d.date).length && d.status !== 'Confirmed' ? 'Pending' : d.status || 'Open') : d.kind;
+  function renderRun() {
+    const el = $('tourView'), V = TW.view;
+    const back = '<button class="btn ghost small" data-tw="back">‹ Tours</button>';
+    if (!V) { el.innerHTML = '<div style="margin:8px 0">' + back + '</div><div class="empty">Loading the run (checking replies and drive times)…</div>'; return; }
+    const R = V.run || {}, M = V.money || {}, adm = !!V.admin, days = V.days || [], pitches = V.pitches || [];
+    const toQueue = pitches.filter((p) => p.status === 'Selected').length;
+    const pend = days.filter((d) => d.status === 'Pending' || twOffersOn(d.date).length).length;
+    const flags = days.filter((d) => d.leg && d.leg.flag).length;
+    const cell = (l, v, cls) => '<div><small>' + l + '</small><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b></div>';
+    el.innerHTML = '<div class="row" style="margin:8px 0">' + back + '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:17px">' + esc(R.name) + '</div><div class="note">' + twRange(R.start, R.end) + (R.status === 'Draft' ? ' · Draft' : '') + '</div></div>' +
+      (adm ? '<button class="icon-btn" data-tw="menu" aria-label="Run settings">⋯</button>' : '') + '</div>' +
+      (pend ? '<div class="tw-warn">' + pend + ' date' + (pend > 1 ? 's have' : ' has') + ' an offer waiting for your approval.</div>' : '') +
+      (flags ? '<div class="tw-bad">' + flags + ' drive' + (flags > 1 ? 's' : '') + ' over 6 hours without a drive day. They’re marked in red below.</div>' : '') +
+      (toQueue && adm ? '<div class="tw-info">' + toQueue + ' pitch' + (toQueue > 1 ? 'es' : '') + ' not queued yet. <button class="linkbtn" data-tw="review">Review and queue</button></div>' : '') +
+      (V.followUps && adm ? '<div class="note" style="margin:4px 2px">' + V.followUps + ' follow-up step' + (V.followUps > 1 ? 's' : '') + ' due (see the dates below).</div>' : '') +
+      '<div class="tw-money">' + cell('Est. income', money(M.income)) + cell('Est. costs', money(M.costs)) + cell('Est. net', money(M.net), (M.net || 0) >= 0 ? 'pos' : 'neg') +
+        cell('Fuel', money(M.fuel)) + cell('Food', money(M.food)) + cell('Hotels (' + (M.hotelNights || 0) + ')', money(M.hotel)) +
+        cell('Miles', (Number(M.miles) || 0).toLocaleString()) + cell('Drive time', hrs(M.hours) || '—') + cell('Actual net', M.actual == null ? '—' : money(M.actual)) + '</div>' +
+      '<p class="note" style="margin:0 2px 8px">Estimates for planning; they’ll move. Actuals fill in from show reconciliations.' + (V.kc ? ' KC shows used this year: ' + esc(V.kc.used) + ' of ' + esc(V.kc.cap) + '.' : '') + '</p>' +
+      (V.merch ? twMerchCard(V.merch) : '') +
+      '<div class="seg"><button data-tw="calv" data-on="1" class="' + (TW.cal ? 'on' : '') + '">Calendar</button><button data-tw="calv" data-on="0" class="' + (TW.cal ? '' : 'on') + '">Day list</button></div>' +
+      (TW.cal ? twCalGrid(V) : '') +
+      '<div>' + days.map(twDayCard).join('') + '</div>' +
+      (V.backHome ? '<div class="note" style="margin:8px 2px">Back to ' + esc(V.home || 'KC') + ' after the last show: ' + hrs(V.backHome.hours) + ' · ' + esc(V.backHome.miles) + ' mi.' + (adm ? ' To swap two dates, open a day and use “Swap with”.' : '') + '</div>' : '');
+  }
+  function twCalGrid(V) {
+    const first = toDate(V.run.start), cells = [];
+    for (let i = 0; i < (first ? first.getDay() : 0); i++) cells.push('<div class="c x"></div>');
+    (V.days || []).forEach((d) => {
+      const st = twDaySt(d);
+      const col = { Confirmed: 'var(--green)', Pending: 'var(--amber)', Pitched: 'var(--blue)', Waiting: '#b8a7ff', Drive: 'var(--blue)', Blocked: 'var(--red)', Off: 'var(--muted)' }[st] || 'var(--text)';
+      cells.push('<div class="c" data-tw="day" data-id="' + esc(d.id) + '" style="border-color:' + (d.leg && d.leg.flag ? 'var(--red)' : 'var(--line)') + '"><b>' + Number(String(d.date).slice(8, 10)) + '</b><span style="color:' + col + '">' + esc(d.kind === 'Show' ? (d.city || 'Show') : d.kind) + '</span></div>');
+    });
+    return '<div class="tw-cal">' + ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((x) => '<div class="dw">' + x + '</div>').join('') + cells.join('') + '</div>';
+  }
+  function twDayCard(d) {
+    const V = TW.view, adm = !!V.admin, offers = twOffersOn(d.date), st = twDaySt(d), ps = d.pitches || [];
+    const next = ps.map((p) => p.next).filter((n) => n && n.due).map((n) => n.label);
+    const leg = d.leg ? '<div class="tw-leg' + (d.leg.flag ? ' bad' : '') + '">↳ ' + hrs(d.leg.hours) + ' · ' + esc(d.leg.miles) + ' mi from ' + esc(d.leg.from) + (d.leg.est ? ' (est.)' : '') + (d.leg.flag ? ' · ' + esc(d.leg.flag) : '') + '</div>' : '';
+    const line = (h, style) => '<div class="m"><span' + (style ? ' style="' + style + '"' : '') + '>' + h + '</span></div>';
+    return leg + '<div class="tw-day k-' + esc(d.kind) + ' s-' + esc(st) + '" data-tw="day" data-id="' + esc(d.id) + '" style="cursor:pointer"><div class="row" style="align-items:flex-start"><div class="li-main">' +
+      '<div class="t" style="font-weight:600">' + twDate(d.date) + (d.anchor ? ' 🔒' : '') + ' · ' + esc(d.kind === 'Show' ? (d.venue || d.city || 'Show') : d.kind) + '</div>' +
+      '<div class="m">' + (d.city ? '<span>' + esc(d.city) + ', ' + esc(twAb(d.state)) + '</span>' : '') + (d.kind === 'Show' && ps.length ? '<span>' + ps.filter((p) => !/closed|declined/i.test(p.status)).length + ' pitch' + (ps.length > 1 ? 'es' : '') + '</span>' : '') +
+        (d.hotel ? '<span>🛏 hotel</span>' : '') + (d.kind === 'Show' ? '<span>est. ' + money(d.estIncomeCalc) + '</span>' : '') + '</div>' +
+      (d.note ? line(esc(String(d.note).slice(0, 120))) : '') +
+      (offers.length && d.status !== 'Confirmed' ? line('Offer: ' + offers.map((p) => esc(p.venue)).join(', '), 'color:var(--amber);font-weight:700') : '') +
+      (next.length && adm ? line(esc(next[0]), 'color:var(--amber)') : '') +
+      (d.weather ? line((d.weather.alert ? '⚠ ' : '') + esc(String(d.weather.text || '').slice(0, 120)), d.weather.alert ? 'color:var(--red);font-weight:700' : '') : '') +
+      (d.conflict ? line(esc(d.conflict), 'color:var(--red);font-weight:700') : '') + (d.notOffered ? line(esc(d.notOffered), 'color:var(--red)') : '') +
+      (d.kc && d.kind === 'Show' ? line('KC date (4-a-year cap)', 'color:var(--amber)') : '') +
+      '</div>' + twSt(st) + '</div></div>';
+  }
+  function twMerchCard(m) {
+    if (m.error) return '<div class="tw-warn">' + esc(m.error) + '</div>';
+    const need = m.need || {}, have = m.have || {};
+    const row = (k, l) => '<div class="row" style="font-size:14px;padding:3px 0"><span style="flex:1">' + l + '</span><span>' + esc(need[k] || 0) + ' to pack</span><span class="' + ((have[k] || 0) < (need[k] || 0) ? 'neg' : 'pos') + '" style="width:96px;text-align:right">' + esc(have[k] || 0) + ' in stock</span></div>';
+    return '<div class="card" style="padding:10px 12px"><b>Merch for ~' + esc(m.crowd) + ' people</b>' + row('shirt', 'Shirts') + row('cd', 'CDs') + row('sticker', 'Stickers') +
+      ((m.short || []).length ? '<div class="tw-bad">Shopify stock looks short on ' + esc(m.short.join(', ')) + '.</div>' : '') + (m.note ? '<div class="note">' + esc(m.note) + '</div>' : '') + '</div>';
+  }
+
+  // ---------- day sheet ----------
+  function twDaySheet(id) {
+    const V = TW.view; if (!V) return;
+    const d = (V.days || []).find((x) => x.id === id), adm = !!V.admin; if (!d) return;
+    const offers = twOffersOn(d.date).filter(() => d.status !== 'Confirmed');
+    const shows = (showsData && showsData.d && showsData.d.shows) || [];
+    const show = d.venue ? shows.find((s) => s.date === d.date && String(s.venue || '').toLowerCase().slice(0, 5) === String(d.venue).toLowerCase().slice(0, 5)) : null;
+    const load = show && show.checklist ? (show.checklist.find((c) => c.key === 'loadin') || {}).value : '';
+    const leave = d.leg && d.leg.hours ? 'Leave about ' + hrs(d.leg.hours + 0.75) + ' before load-in' + (load ? ' (' + esc(load) + ')' : '') : '';
+    const kv = [];
+    if (d.leg) kv.push(['Drive in', hrs(d.leg.hours) + ' · ' + esc(d.leg.miles) + ' mi from ' + esc(d.leg.from)]);
+    if (leave) kv.push(['Leave', leave]);
+    if (show && show.stageTime) kv.push(['Set time', esc(show.stageTime)]);
+    if (d.contact || d.email) kv.push(['Venue contact', esc(d.contact || '') + (d.email ? ' <a style="color:var(--blue)" href="mailto:' + esc(d.email) + '">' + esc(d.email) + '</a>' : '')]);
+    if (d.kind === 'Show') kv.push(['Deal', esc(d.deal || '—') + ' · est. ' + money(d.estIncomeCalc) + (d.actual ? ' · actual net ' + money(d.actual.net) : '')]);
+    const support = d.kind === 'Show' && d.city ? '<button class="btn ghost small" data-tw="support" data-day="' + esc(d.id) + '">Local support bands</button>' : '';
+    twSheet('<div class="row"><h3 style="flex:1;margin:0">' + twDate(d.date) + (d.anchor ? ' 🔒' : '') + '</h3>' + twSt(twDaySt(d)) + '</div>' +
+      '<p class="note" style="margin:4px 0 10px">' + esc(d.kind === 'Show' ? [d.venue, d.city && d.city + ', ' + twAb(d.state)].filter(Boolean).join(' · ') : (d.note || d.kind)) + '</p>' +
+      (d.conflict ? '<div class="tw-bad">' + esc(d.conflict) + '</div>' : '') + (d.notOffered ? '<div class="tw-bad">' + esc(d.notOffered) + '</div>' : '') + (d.leg && d.leg.flag ? '<div class="tw-bad">' + esc(d.leg.flag) + '</div>' : '') +
+      (d.weather ? '<div class="' + (d.weather.alert ? 'tw-bad' : 'tip') + '">' + esc(d.weather.text) + '</div>' : '') +
+      (kv.length ? '<div class="kv" style="margin:6px 0">' + kv.map((x) => '<div class="k">' + x[0] + '</div><div class="v">' + x[1] + '</div>').join('') + '</div>' : '') +
+      offers.map((p) => '<div class="card" style="padding:10px 12px;border-color:#5a4520"><b>Offer from ' + esc(p.venue) + '</b><div class="note">Offered: ' + (p.offered || []).map(twDate).join(', ') + '</div>' +
+        (p.reply ? '<div class="tw-mail">' + esc(p.reply) + '</div>' : '') +
+        (adm ? '<div class="row" style="margin-top:8px"><button class="btn ghost" data-tw="decide" data-id="' + esc(p.id) + '" data-ok="0">Decline</button><button class="btn" data-tw="decide" data-id="' + esc(p.id) + '" data-ok="1" data-date="' + esc(d.date) + '">Approve ' + twDate(d.date) + '</button></div>' : '') + '</div>').join('') +
+      (d.kind === 'Show' ? '<div class="group-h">Pitches &amp; email</div>' + ((d.pitches || []).map(twPitchBlock).join('') || '<div class="note">No venues pitched for this date yet.</div>') : '') +
+      '<div class="row" style="flex-wrap:wrap;margin-top:8px">' + (adm ? '<button class="btn ghost small" data-tw="addVenue" data-day="' + esc(d.id) + '">+ Venue for this date</button>' : '') + support + '</div>' +
+      '<div class="group-h">Road stops</div>' + ((d.stops || []).map((s) => '<div class="row" style="padding:4px 0;font-size:14px"><span class="note" style="width:110px;flex:none">' + esc(s.kind) + '</span><a style="color:var(--blue)" href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.label) + '</a></div>').join('') || '<div class="note">None for this day.</div>') +
+      (adm ? twDayEdit(d) : '') +
+      '<button class="btn ghost" data-tw="close" style="margin-top:12px">Close</button>');
+  }
+  function twPitchBlock(p) {
+    const adm = !!TW.view.admin, off = p.offered || [], mail = p.mail || [];
+    const mails = mail.map((m) => '<div class="tw-mail"><b>' + (/^in/i.test(m.dir) ? '⬅ ' + esc(m.from) : '➡ Sent') + '</b> · ' + esc(m.date) + (m.link ? ' · <a style="color:var(--blue)" href="' + esc(m.link) + '" target="_blank" rel="noopener">Gmail</a>' : '') + '\n<b>' + esc(m.subject) + '</b>\n' + esc(m.body) + '</div>').join('');
+    return '<div class="card" style="padding:10px 12px"><div class="row"><b style="flex:1">' + esc(p.venue) + '</b><span class="badge">' + esc(p.status) + '</span></div>' +
+      '<div class="note">' + esc(p.contact || '') + ' ' + esc(p.email || 'no email') + (p.sentAt ? ' · sent ' + esc(String(p.sentAt).slice(0, 10)) : '') + (p.replyAt ? ' · reply ' + esc(String(p.replyAt).slice(0, 10)) : '') + '</div>' +
+      (p.next ? '<div class="note" style="color:' + (p.next.due ? 'var(--amber)' : 'var(--muted)') + ';margin-top:4px">Next: ' + esc(p.next.label) + '</div>' : '') +
+      (off.length ? '<div class="note" style="margin-top:4px;color:var(--text)">Offered: ' + off.map(twDate).join(', ') + '</div>' : '') +
+      (mails ? '<details style="margin-top:6px"><summary class="note">Emails (' + mail.length + ')</summary>' + mails + '</details>' : '') +
+      (adm && /replied|offer|sent/i.test(p.status) ? '<div class="row" style="gap:6px;margin-top:6px"><input type="date" id="twOff_' + esc(p.id) + '" style="flex:1;margin:0;padding:8px"><button class="btn ghost small" data-tw="offer" data-id="' + esc(p.id) + '">Mark offered date</button></div>' : '') +
+      (adm && /selected/i.test(p.status) ? '<div class="row" style="margin-top:8px"><button class="btn ghost small" data-tw="skip" data-id="' + esc(p.id) + '">Drop</button><button class="btn small" data-tw="review">Review &amp; queue</button></div>' : '') +
+      (adm && /replied|sent|offer/i.test(p.status) && !off.length ? '<div class="row" style="margin-top:8px"><button class="btn ghost small" data-tw="decide" data-id="' + esc(p.id) + '" data-ok="0">They passed / we pass</button></div>' : '') + '</div>';
+  }
+  function twDayEdit(d) {
+    const others = (TW.view.days || []).filter((x) => x.id !== d.id && !x.anchor && x.status !== 'Confirmed' && x.kind !== 'Blocked');
+    const canMove = !d.anchor && d.status !== 'Confirmed' && d.kind !== 'Blocked' && others.length;
+    return '<details style="margin-top:14px"><summary><b>Edit this day</b></summary>' +
+      '<div class="row"><div style="flex:1"><label class="f">Type</label><select id="twE_kind">' + TW_KINDS.map((k) => '<option' + (k === d.kind ? ' selected' : '') + '>' + k + '</option>').join('') + '</select></div>' +
+      '<div style="flex:1"><label class="f">Est. income ($)</label><input type="text" inputmode="decimal" id="twE_inc" value="' + esc(d.estIncome == null ? '' : d.estIncome) + '" placeholder="' + esc(d.estIncomeCalc || '') + '"></div></div>' +
+      '<div class="row"><div style="flex:2"><label class="f">City</label><input type="text" id="twE_city" value="' + esc(d.city || '') + '"></div><div style="flex:1"><label class="f">State</label><input type="text" id="twE_state" value="' + esc(d.state || '') + '"></div></div>' +
+      '<label class="f">Deal</label><input type="text" id="twE_deal" value="' + esc(d.deal || '') + '" placeholder="$200 guarantee + 70% door">' +
+      '<label class="f">Note</label><input type="text" id="twE_note" value="' + esc(d.note || '') + '">' +
+      twSw('twE_anchor', d.anchor, 'Anchor (locked date)') + twSw('twE_hotel', d.hotel, 'Hotel night (cost goes into the money view)') +
+      '<button class="btn" data-tw="saveDay" data-id="' + esc(d.id) + '">Save day</button>' +
+      (canMove ? '<label class="f" style="display:block;margin-top:12px">Swap with another date</label><div class="row"><select id="twE_move" style="flex:1;margin:6px 0">' + others.map((x) => '<option value="' + esc(x.id) + '">' + twDate(x.date) + ' · ' + esc(x.kind === 'Show' ? (x.city || 'Show') : x.kind) + '</option>').join('') + '</select>' +
+        '<button class="btn ghost small" data-tw="move" data-id="' + esc(d.id) + '">Swap</button></div>' : '') + '</details>';
+  }
+  async function twAddVenue(dayId, q) {
+    try {
+      const list = await call('twVenuesFor', [dayId, q || '']) || [];
+      twSheet('<h3>Add a venue for this date</h3><div class="row"><input type="text" id="twVq" placeholder="Search name or city" value="' + esc(q || '') + '" style="flex:1"><button class="btn ghost small" data-tw="vSearch" data-day="' + esc(dayId) + '">Search</button></div>' +
+        '<p class="note">' + (q ? 'Matches in TD - Contacts.' : 'Venues within about 90 minutes of this day’s city, closest first.') + '</p>' +
+        (list.map((v) => '<div class="tw-v"><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">' + esc(v.name) + ' <span class="note">fit ' + esc(v.score) + '</span></div>' +
+          '<div class="note" style="display:flex;flex-wrap:wrap;gap:4px 10px"><span>' + esc(v.city) + ', ' + esc(twAb(v.state)) + (v.away ? ' · ' + hrs(v.away) + ' away' : '') + '</span>' + (v.cap ? '<span>Cap ' + esc(v.cap) + '</span>' : '') +
+          '<span>' + (v.email ? esc(v.email) : '<b style="color:var(--red)">no email</b>') + '</span>' + (v.last ? '<span>Last ' + esc(v.last) + '</span>' : '') + '</div></div>' +
+          '<button class="btn ghost small" data-tw="pick" data-day="' + esc(dayId) + '" data-row="' + esc(v.row) + '"' + (v.email ? '' : ' disabled') + '>Pitch</button></div>').join('') || '<div class="empty">Nothing found.</div>') +
+        '<button class="btn ghost" data-tw="day" data-id="' + esc(dayId) + '" style="margin-top:12px">Back</button>');
+    } catch (e) { twErr(e); }
+  }
+  async function twSupportSheet(dayId) {
+    twSheet('<div class="empty">Finding local bands…</div>');
+    try {
+      const r = await call('twSupport', [dayId]) || {};
+      twSheet('<h3>Local support' + (r.city ? ' · ' + esc(r.city) : '') + '</h3><p class="note">From TD - Contacts, ranked by fit: sound match counts most, then draw, recent activity, overlap with the rooms we’re pitching, and history with us.</p>' +
+        (r.note ? '<div class="tw-warn">' + esc(r.note) + '</div>' : '') +
+        ((r.bands || []).map((b, i) => '<div class="tw-v"><b style="width:22px;flex:none">' + (i + 1) + '</b><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">' + esc(b.name) + ' <span class="note">' + esc(b.score) + '/10</span></div>' +
+          '<div class="note" style="display:flex;flex-wrap:wrap;gap:4px 10px"><span>' + esc(b.city) + (b.away ? ' (' + hrs(b.away) + ')' : '') + '</span>' + (b.genre ? '<span>' + esc(b.genre) + '</span>' : '') + (b.followers ? '<span>' + esc(b.followers) + ' followers</span>' : '') +
+          (b.status ? '<span>' + esc(b.status) + '</span>' : '') + (b.handle ? '<span>' + esc(b.handle) + '</span>' : '') + '</div>' +
+          (b.recently ? '<div class="note" style="color:var(--amber)">⚑ Played recently: ' + esc(b.recently) + '</div>' : '') + '</div></div>').join('') || '<div class="empty">No bands on file near here yet.</div>') +
+        '<button class="btn ghost" data-tw="day" data-id="' + esc(dayId) + '" style="margin-top:12px">Back</button>');
+    } catch (e) { closeSheet(); twErr(e); }
+  }
+  async function twReview() {
+    const V = TW.view; if (!V) return;
+    try { const dr = await call('twDrafts', [V.run.id]) || []; dr.forEach((x) => x.ok = true); TW.w = { runId: V.run.id, drafts: dr, fromView: true, step: 4 }; twStep4(); }
+    catch (e) { twErr(e); }
+  }
+
+  // ---------- run menu ----------
+  function twRunMenu() {
+    const V = TW.view, R = V.run, o = R.options || {};
+    const num = (k, l, step) => '<div style="flex:1"><label class="f">' + l + '</label><input type="text" inputmode="decimal" id="twM_' + k + '" value="' + esc(o[k] == null ? '' : o[k]) + '"></div>';
+    const finished = R.end && R.end < ymd(new Date());
+    twSheet('<h3>' + esc(R.name) + '</h3><label class="f">Name</label><input type="text" id="twM_name" value="' + esc(R.name) + '">' +
+      '<div class="group-h">Toggles</div>' + twSw('twM_fans', o.fans, 'Prioritise fan cities') + twSw('twM_merch', o.merch, 'Merch planning') + twSw('twM_weather', o.weather, 'Weather and road alerts') +
+      '<div class="group-h">Money assumptions (estimates)</div>' +
+      '<div class="row">' + num('mpg', 'Van MPG') + num('gas', 'Gas $/gal') + '</div><div class="row">' + num('food', 'Food $/person/day') + num('hotel', 'Hotel $/night') + '</div>' +
+      '<div class="row">' + num('draw', 'Door: expected draw') + num('ticket', 'Ticket $') + num('doorShare', 'Our door %') + '</div>' +
+      '<button class="btn" data-tw="saveRun">Save</button>' +
+      '<div class="group-h">More</div><div class="card" style="padding:4px 14px">' +
+      [['review', 'Review and queue pitches', ''], ['sync', 'Check for replies now', ''], ['tpl', 'Save as a template', 'Route, venues and contacts, to rerun later'], ['report', 'Post-run report', 'Money vs. estimates, crowds, merch, fans per city']]
+        .concat(R.status === 'Draft' ? [['status:Active', 'Share with the band', 'Will and Dawson can see it under Shows › Tours']] : [])
+        .concat([[finished ? 'status:Done' : 'status:Archived', finished ? 'Mark finished' : 'Archive this run', '']])
+        .map((x) => '<div class="task" data-tw="' + x[0].split(':')[0] + '"' + (x[0].indexOf(':') > -1 ? ' data-s="' + x[0].split(':')[1] + '"' : '') + ' style="cursor:pointer"><div class="li-main"><div class="t">' + x[1] + '</div>' + (x[2] ? '<div class="m">' + x[2] + '</div>' : '') + '</div></div>').join('') +
+      '</div><button class="btn ghost" data-tw="close" style="margin-top:8px">Close</button>');
+  }
+  async function twReportSheet() {
+    twSheet('<div class="empty">Building the report…</div>');
+    try {
+      const r = await call('twReport', [TW.view.run.id]) || {}, M = r.money || {}, run = r.run || TW.view.run;
+      twSheet('<h3>Post-run report</h3><p class="note">' + esc(run.name) + ' · ' + twRange(run.start, run.end) + '. Reads from the show reconciliations; it doesn’t replace them.</p>' +
+        (r.missing ? '<div class="tw-warn">' + r.missing + ' confirmed show' + (r.missing > 1 ? 's aren’t' : ' isn’t') + ' reconciled yet.</div>' : '') +
+        '<div class="tw-money"><div><small>Est. net</small><b>' + money(M.net) + '</b></div><div><small>Actual net (shows)</small><b>' + (M.actual == null ? '—' : money(M.actual)) + '</b></div><div><small>Miles</small><b>' + (Number(M.miles) || 0).toLocaleString() + '</b></div></div>' +
+        ((r.rows || []).map((x) => '<div class="tw-v"><div style="flex:1"><div style="font-weight:600;font-size:14px">' + twDate(x.date) + ' · ' + esc(x.venue) + '</div><div class="note" style="display:flex;flex-wrap:wrap;gap:4px 10px"><span>' + esc(x.city) + '</span><span>est. ' + money(x.est) + '</span>' +
+          '<span>' + (x.actual == null ? 'not reconciled' : 'actual ' + money(x.actual)) + '</span>' + (x.crowd ? '<span>' + esc(x.crowd) + ' people</span>' : '') + (x.merchNet ? '<span>merch ' + money(x.merchNet) + '</span>' : '') + (x.followers != null ? '<span>' + esc(x.followers) + ' IG fans</span>' : '') + '</div></div></div>').join('') || '<div class="empty">No confirmed shows in this run.</div>') +
+        (r.note ? '<p class="note">' + esc(r.note) + '</p>' : '') + '<button class="btn ghost" data-tw="close" style="margin-top:12px">Close</button>');
+    } catch (e) { closeSheet(); twErr(e); }
+  }
+
+  // ---------- actions ----------
+  const twTwice = (b, msg) => { if (b.dataset.armed === '1') return true; b.dataset.armed = '1'; const l = b.innerHTML; b.textContent = 'Tap again'; toast(msg); setTimeout(() => { if (b.isConnected && b.dataset.armed === '1') { b.dataset.armed = ''; b.innerHTML = l; } }, 4000); return false; };
+  async function twAction(b) {
+    const a = b.dataset.tw, id = b.dataset.id;
+    const run = async (fn, args, msg, after) => { const done = twBusy(b); try { const r = await call(fn, args); if (msg) toast(typeof msg === 'function' ? msg(r) : msg); after && after(r); return r; } catch (e) { done(); twErr(e); } };
+    switch (a) {
+      case 'close': closeSheet(); return;
+      case 'new': twWizard(); return;
+      case 'useTpl': twWizard({ template: id }); return;
+      case 'open': twOpen(id); return;
+      case 'back': TW.open = null; TW.view = null; loadTours(true); return;
+      case 'done': closeSheet(); TW.list = null; loadTours(true); return;
+      case 'addAnc': $('twAncs').insertAdjacentHTML('beforeend', twAncRow()); return;
+      case 'rmAnc': b.closest('.tw-anc').remove(); return;
+      case 'parse': return twParse(b);
+      case 'draft': return twDraftRoute(b);
+      case 'step': TW.w.step = Number(b.dataset.n); twStep(); return;
+      case 'nudge': { const i = Number(b.dataset.i), j = i + Number(b.dataset.dir), D = TW.w.plan.days; if (j < 0 || j >= D.length) return; twSwapPlan(i, j); return; }
+      case 'recheck': return twRecheck(b);
+      case 'create': return twCreateRun(b);
+      case 'queue': return twQueueDrafts(b);
+      case 'calv': TW.cal = b.dataset.on === '1'; renderRun(); return;
+      case 'day': twDaySheet(id); return;
+      case 'menu': twRunMenu(); return;
+      case 'review': return twReview();
+      case 'support': return twSupportSheet(b.dataset.day);
+      case 'addVenue': return twAddVenue(b.dataset.day, '');
+      case 'vSearch': return twAddVenue(b.dataset.day, twVal('twVq'));
+      case 'pick': return run('twAddPitch', [b.dataset.day, Number(b.dataset.row)], 'Added. Review and queue the pitch from the run.', async () => { TW.view = await call('twView', [TW.open]).catch(() => TW.view); renderRun(); twDaySheet(b.dataset.day); });
+      case 'decide': {
+        const ok = b.dataset.ok === '1';
+        if (!twTwice(b, ok ? 'Tap again to confirm. This adds a green row to the Shows tab, the band calendar, a thank-you draft and promo posts.' : 'Tap again to decline. A polite pass gets drafted for you to send.')) return;
+        return run('twDecide', [id, ok, { date: b.dataset.date || '' }], (r) => (ok ? 'Confirmed: ' : 'Declined: ') + ((r && r.done) || []).join(', '), () => { closeSheet(); twReloadRun(); if (ok) { calData = null; if (showsData) loadShows(true); } });
+      }
+      case 'offer': { const d = twVal('twOff_' + id); if (!d) { toast('Pick the date they offered'); return; } return run('twMarkOffer', [id, d], 'Marked as an offer (Pending)', () => { closeSheet(); twReloadRun(); }); }
+      case 'skip': return run('twSkip', [id], 'Dropped', () => { closeSheet(); twReloadRun(); });
+      case 'saveDay': {
+        const p = { id, kind: twVal('twE_kind'), city: twVal('twE_city'), state: twVal('twE_state'), deal: twVal('twE_deal'), note: twVal('twE_note'), anchor: $('twE_anchor').checked, hotel: $('twE_hotel').checked, estIncome: twVal('twE_inc') };
+        return run('twSetDay', [p], 'Saved', () => { closeSheet(); twReloadRun(); });
+      }
+      case 'move': { const to = (TW.view.days || []).find((x) => x.id === twVal('twE_move')); if (!to) return; return run('twMove', [TW.view.run.id, id, to.date], (r) => r && r.warn && r.warn.length ? 'Moved. Heads up: ' + r.warn[0] : 'Moved', () => { closeSheet(); twReloadRun(); }); }
+      case 'saveRun': {
+        const n = (k) => Number(twVal('twM_' + k)) || 0;
+        const options = { fans: $('twM_fans').checked, merch: $('twM_merch').checked, weather: $('twM_weather').checked, mpg: n('mpg'), gas: n('gas'), food: n('food'), hotel: n('hotel'), draw: n('draw'), ticket: n('ticket'), doorShare: n('doorShare') };
+        return run('twSetRun', [{ id: TW.view.run.id, name: twVal('twM_name'), options }], 'Saved', () => { closeSheet(); TW.list = null; twReloadRun(); });
+      }
+      case 'status': {
+        const s = b.dataset.s;
+        if (!twTwice(b, 'Tap again to ' + (s === 'Archived' ? 'archive this run' : s === 'Done' ? 'mark it finished' : 'share it with the band') + '.')) return;
+        return run('twSetRun', [{ id: TW.view.run.id, status: s }], s === 'Archived' ? 'Archived' : s === 'Done' ? 'Marked finished' : 'Shared with the band', () => { closeSheet(); TW.list = null; if (s === 'Archived') { TW.open = null; TW.view = null; loadTours(true); } else twReloadRun(); });
+      }
+      case 'sync': closeSheet(); try { const r = await call('twSync', [TW.view.run.id]); toast(r && r.changed ? r.changed + ' update' + (r.changed > 1 ? 's' : '') : 'Nothing new'); twReloadRun(); } catch (e) { twErr(e); } return;
+      case 'tpl': return run('twSaveTemplate', [TW.view.run.id, TW.view.run.name + ' (template)'], 'Saved as a template. Start a new run from it with “New tour run”.', () => { TW.list = null; closeSheet(); });
+      case 'report': return twReportSheet();
+    }
+  }
+  $('tourView').addEventListener('click', (e) => { const b = e.target.closest('[data-tw]'); if (b) twAction(b); });
+  $('sheet').addEventListener('click', (e) => { if (!$('twSheet')) return; const b = e.target.closest('[data-tw]'); if (b && !b.disabled) twAction(b); });
+  $('sheet').addEventListener('change', (e) => {
+    if (!$('twSheet')) return; const t = e.target, w = TW.w;
+    if (t.dataset.twk != null) { const d = w.plan.days[+t.dataset.twk]; d.kind = t.value; if (t.value !== 'Show') d.why = t.value === 'Drive' ? 'Drive day (rest day)' : ''; else d.venues = d.venues || []; twStep2(); return; }
+    if (t.dataset.twc != null || t.dataset.tws != null) { twSetCity(+(t.dataset.twc != null ? t.dataset.twc : t.dataset.tws)); return; }
+    if (t.dataset.twv) { const [i, n] = t.dataset.twv.split(':').map(Number); w.plan.days[i].venues[n].picked = t.checked; return; }
+    if (t.dataset.twd != null) { w.drafts[+t.dataset.twd].ok = t.checked; return; }
+    if (t.dataset.twf) { const [i, f] = t.dataset.twf.split(':'); w.drafts[+i][f] = t.value; return; }
+  });
+
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
   // Band list: tdTasks -> {tasks:[]}, fields id, title, details, assignee, assignees[], due, status, priority, area, canEdit, mine
@@ -3673,11 +4175,11 @@
   // ---------- wire up ----------
   $('loginBtn').onclick = doLogin;
   $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : loadShows()) : tab === 'band' ? loadBand() : loadHome());
+  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : loadHome());
   $('menuBtn').onclick = () => { if (confirm('Sign out on this phone?')) signOut(); };
   $('openFull').onclick = () => { window.open(API_URL + '?k=' + encodeURIComponent(session.key), '_blank'); };
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => goTab(b.dataset.tab); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : loadShows()) : tab === 'band' ? loadBand() : loadHome()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : loadHome()); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
