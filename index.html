@@ -108,6 +108,14 @@
   .sheet{background:var(--card);border-top-left-radius:18px;border-top-right-radius:18px;width:100%;max-width:560px;max-height:90vh;overflow:auto;
     padding:16px 16px calc(16px + var(--safe-bot));border:1px solid var(--line)}
   .sheet h3{margin:0 0 8px;font-size:18px}
+  .stabs{display:flex;gap:6px;overflow-x:auto;margin:10px 0 6px}
+  .stabs button{flex:none;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:10px;padding:6px 9px;font-size:13px;cursor:pointer;font-weight:600}
+  .stabs button.on{background:var(--text);color:#111;border-color:var(--text)}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
+  .kv .k{color:var(--muted)} .kv .v{word-break:break-word}
+  .badge.ok{border-color:#1f4a37;color:#7fe0b2}
+  .badge.amb{border-color:#5a4520;color:#f1c77a}
+  .adv-v{font-size:13px;color:#c8c8cf;margin-top:2px;word-break:break-word}
   .fab{position:fixed;right:max(16px, calc(50% - 264px));bottom:calc(84px + var(--safe-bot));width:54px;height:54px;border-radius:50%;
     background:var(--red);color:#fff;border:0;font-size:28px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.4);z-index:6}
 </style>
@@ -171,6 +179,15 @@
     </div>
   </section>
 
+  <!-- SHOWS -->
+  <section id="shows" hidden>
+    <div class="hi">Shows</div>
+    <div class="chips" id="showChips"></div>
+    <div id="showsErr" class="err"></div>
+    <div id="showList"></div>
+    <div class="stale" id="showsStale"></div>
+  </section>
+
   <!-- MAIL -->
   <section id="mail" hidden>
     <div class="hi">Mail</div>
@@ -209,9 +226,11 @@
 
 <button class="fab" id="addTask" aria-label="Add task" hidden>+</button>
 <button class="fab" id="addGig" aria-label="Add gig" hidden>+</button>
+<button class="fab" id="addShow" aria-label="Add show" hidden>+</button>
 
 <nav class="tabs" id="tabs" hidden>
   <button data-tab="home" class="on"><span class="ic">⌂</span>Home</button>
+  <button data-tab="shows"><span class="ic">♪</span><span>Shows<span class="dot" id="showDot" hidden></span></span></button>
   <button data-tab="gigs" id="gigsTabBtn" hidden><span class="ic">$</span><span>Money<span class="dot" id="gigDot" hidden></span></span></button>
   <button data-tab="mail"><span class="ic">✉</span><span>Mail<span class="dot" id="mailDot" hidden></span></span></button>
   <button data-tab="cal"><span class="ic">▦</span><span>Calendar<span class="dot" id="calDot" hidden></span></span></button>
@@ -230,6 +249,7 @@
   const TCACHE = 'sg_app_tasks_v1';
   const GCACHE = 'sg_app_gigs_v1';
   const MCACHE = 'sg_app_mail_v1';
+  const SCACHE = 'sg_app_shows_v1';
   const $ = (id) => document.getElementById(id);
 
   // ---------- storage (wrapped: storage can be unavailable) ----------
@@ -295,12 +315,14 @@
     $('gigs').hidden = !(signed && tab === 'gigs');
     $('mail').hidden = !(signed && tab === 'mail');
     $('cal').hidden = !(signed && tab === 'cal');
+    $('shows').hidden = !(signed && tab === 'shows');
+    $('addShow').hidden = !(signed && tab === 'shows' && canShow('shows_edit'));
     $('addTask').hidden = !(signed && tab === 'tasks' && canAdd());
     $('addGig').hidden = !(signed && tab === 'gigs' && isAdmin());
     $('gigsTabBtn').hidden = !(signed && isAdmin());
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
-  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); }
+  function goTab(t) { tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') loadShows(); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -319,8 +341,8 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
-    $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
     if (/no longer valid/i.test(e.message)) { signOut(); $('loginErr').textContent = 'Your key was changed or turned off. Sign in again.'; return true; }
@@ -343,6 +365,8 @@
     const mc = store.get(MCACHE);
     if (mc && mc.who === session.name) { mailData = mc.data; updateMailDot(); }
     $('mailSource').hidden = !isAdmin();
+    const sc = store.get(SCACHE);
+    if (sc && sc.who === session.name) { showsData = sc.data; updateShowDot(); }
     loadMail(true);
     loadHome();
   }
@@ -1135,6 +1159,349 @@
   $('addEvent').onclick = () => eventForm(null);
   $('addBlackout').onclick = blackoutForm;
 
+  // ================= SHOWS (band) =================
+  // tdShows -> { shows:[{row, key, date(yyyy-MM-dd), dateText, status, section, venue, city, bands, contact, ticketLink, eventLink, details,
+  //   setLength, stageTime, ticketPrice, notes, payout, media, merch, tips, gross, upcoming, recon:{gross,attendance,showNet,merchNet,totalNet,fileUrl,...}|null,
+  //   checklist:[{key,label,value,done,na,inShowsTab}], missing}], statuses:[], items:[{key,label}], money, today }
+  // tdSaveShow({row, fields, status})  tdSetAdvance(row, key, value, status('Done'|'N/A'|''))  tdAddShow({date,venue,city,bands,contact,notes,status,start,addToCalendar})
+  // tdShowExtras(key) -> { pre:[], post:[] (id,item,when,due,done,by,at,note), sellers:[{id,name,given,sold,price,cut,gross,ours,received,method,notes}],
+  //   totals:{given,sold,gross,ours,owed}, guests:[{id,name,plus,forWho,note,by}], guestCount, recon:{url,started,by}|null, can:{tick,tickets,recon} }
+  // tdToggleChecklist(key,id,done)  tdSaveSeller({id?,key,name,given,sold,price,cut,received,method,notes})  tdDeleteSeller(id)
+  // tdSaveGuest({id?,key,name,plus,forWho,note})  tdDeleteGuest(id)  tdStartRecon(key, force) -> url
+  // Permissions (tdBoot().can): shows_edit, show_checklists, tickets_edit, recon_start
+  let showsData = null;           // { d: tdShows, can, members }
+  let showFilter = 'upcoming';    // upcoming | advance | past
+  const extras = {};              // key -> tdShowExtras
+  let openKey = null, openSec = 'adv';
+
+  const canShow = (perm) => isAdmin() || !!(showsData && showsData.can && showsData.can[perm]);
+  const allShows = () => (showsData && showsData.d && showsData.d.shows) || [];
+  const findShow = (key) => allShows().find((s) => s.key === key);
+  const isUp = (s) => s.upcoming === true;
+
+  async function loadShows(quiet) {
+    $('showsErr').textContent = '';
+    if (!quiet) { if (showsData) renderShows(); else $('showList').innerHTML = '<div class="empty">Loading…</div>'; }
+    try {
+      const r = await batch([{ fn: 'tdShows' }, { fn: 'tdBoot' }]);
+      if (!r[0].ok) throw new Error(r[0].error);
+      const boot = r[1].ok ? r[1].data : {};
+      showsData = { d: r[0].data, can: boot.can || {}, members: (boot.members || []).map((m) => m.name) };
+      store.set(SCACHE, { who: session.name, data: showsData });
+      $('showsStale').textContent = 'Updated just now';
+      renderShows(); updateShowDot(); show('app');
+      if (openKey && !$('sheetBg').hidden && $('showSheet')) renderShowSheet();
+    } catch (e) {
+      if (handleAuthError(e)) return;
+      $('showsErr').textContent = navigator.onLine === false ? 'You’re offline. Showing the last saved shows.' : e.message;
+    }
+  }
+
+  function soon(s, days) { const d = toDate(s.date); if (!d) return false; const lim = startOfToday(); lim.setDate(lim.getDate() + days); return d <= lim; }
+  function updateShowDot() {
+    const n = allShows().filter((s) => isUp(s) && s.status !== 'Declined' && (s.missing || 0) > 0 && soon(s, 21)).length;
+    $('showDot').hidden = !n; $('showDot').textContent = n;
+  }
+
+  function statusBadgeS(st) {
+    if (!st) return '';
+    const cls = st === 'Confirmed' || st === 'Played' ? 'ok' : st === 'Tentative' ? 'amb' : st === 'Declined' ? 'over' : 'st';
+    return '<span class="badge ' + cls + '">' + esc(st) + '</span>';
+  }
+
+  function showRow(s) {
+    const d = toDate(s.date);
+    const meta = [dayLabel(d) || s.dateText, s.stageTime, s.city].filter(Boolean).map((x) => '<span>' + esc(x) + '</span>').join('');
+    let right = '';
+    if (isUp(s) && s.status !== 'Declined' && s.checklist) right = s.missing ? '<span class="badge' + (soon(s, 14) ? ' over' : '') + '">' + s.missing + ' to advance</span>' : '<span class="badge ok">Advanced</span>';
+    else if (s.recon) right = '<span class="' + ((s.recon.totalNet || 0) >= 0 ? 'pos' : 'neg') + '">' + esc(money(s.recon.totalNet)) + '</span>';
+    else if (!isUp(s) && s.gross) right = esc(money(s.gross));
+    return '<div class="task" data-show="' + esc(s.key) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(s.venue || s.notes || 'Show') + '</div>' +
+      '<div class="m">' + statusBadgeS(s.status) + meta + '</div>' + (s.bands ? '<div class="m">w/ ' + esc(s.bands) + '</div>' : '') + '</div>' +
+      '<div class="li-right" style="align-self:center">' + right + '</div></div>';
+  }
+
+  function renderShows() {
+    const chips = [['upcoming', 'Upcoming'], ['advance', 'To advance'], ['past', 'Past']];
+    $('showChips').innerHTML = chips.map(([k, l]) => '<button class="chip' + (k === showFilter ? ' on' : '') + '" data-f="' + k + '">' + l + '</button>').join('');
+    const list = allShows();
+    let h = '';
+    if (showFilter === 'past') {
+      const past = list.filter((s) => !isUp(s)).sort((a, b) => b.date.localeCompare(a.date));
+      const m = showsData && showsData.d && showsData.d.money;
+      if (m && m.shows && m.shows.count) h += '<div class="card"><h2>Reconciled shows</h2><div class="stats">' + stat(String(m.shows.count), 'Shows', '') +
+        stat(money(m.shows.gross), 'Gross', '') + stat(money(m.shows.net), 'Net', (m.shows.net || 0) >= 0 ? 'pos' : 'neg') + '</div></div>';
+      const byYear = {};
+      past.forEach((s) => { const y = s.date.slice(0, 4); (byYear[y] = byYear[y] || []).push(s); });
+      Object.keys(byYear).sort().reverse().forEach((y) => { h += card(y, byYear[y].length, byYear[y].map(showRow).join('')); });
+      if (!past.length) h += '<div class="card"><div class="empty">No past shows.</div></div>';
+    } else {
+      let up = list.filter((s) => isUp(s)).sort((a, b) => a.date.localeCompare(b.date));
+      if (showFilter === 'advance') up = up.filter((s) => s.status !== 'Declined' && (s.missing || 0) > 0);
+      const declined = showFilter === 'upcoming' ? up.filter((s) => s.status === 'Declined') : [];
+      up = up.filter((s) => s.status !== 'Declined');
+      const byMonth = {};
+      up.forEach((s) => { const d = toDate(s.date); const k = d ? d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'Date TBD'; (byMonth[k] = byMonth[k] || []).push(s); });
+      Object.keys(byMonth).forEach((k) => { h += card(k, byMonth[k].length, byMonth[k].map(showRow).join('')); });
+      if (!up.length) h += '<div class="card"><div class="empty">' + (showFilter === 'advance' ? 'Every upcoming show is fully advanced. 🎉' : 'No upcoming shows yet.') + '</div></div>';
+      if (declined.length) h += card('Declined', declined.length, declined.map(showRow).join(''));
+    }
+    $('showList').innerHTML = h;
+  }
+
+  // ----- show detail sheet -----
+  async function openShow(key, sec) {
+    const s = findShow(key); if (!s) return;
+    openKey = key;
+    openSec = sec || (isUp(s) ? 'adv' : 'money');
+    openSheet('<div id="showSheet"></div>');
+    renderShowSheet();
+    if (!extras[key]) loadExtras(key);
+  }
+  async function loadExtras(key) {
+    try { extras[key] = await call('tdShowExtras', [key]); }
+    catch (e) { if (handleAuthError(e)) return; extras[key] = { error: e.message }; }
+    if (openKey === key && $('showSheet')) renderShowSheet();
+  }
+
+  function renderShowSheet() {
+    const s = findShow(openKey); const el = $('showSheet');
+    if (!el) return;
+    if (!s) { el.innerHTML = '<p class="empty">That show isn’t in the list anymore.</p><button class="btn ghost" data-sx="close">Close</button>'; return; }
+    const secs = [['info', 'Info']].concat(s.checklist ? [['adv', 'Advance']] : []).concat(s.row ? [['check', 'Checklist'], ['tix', 'Tickets']] : []).concat([['money', 'Money']]);
+    if (!secs.some((x) => x[0] === openSec)) openSec = secs[0][0];
+    let h = '<h3>' + esc(s.venue || s.notes || 'Show') + '</h3><div class="m" style="display:flex;gap:6px;flex-wrap:wrap;color:var(--muted);font-size:14px">' + statusBadgeS(s.status) +
+      '<span>' + esc(dayLabel(toDate(s.date)) || s.dateText) + '</span>' + (s.city ? '<span>' + esc(s.city) + '</span>' : '') + '</div>' +
+      '<div class="stabs">' + secs.map(([k, l]) => '<button data-sec="' + k + '" class="' + (k === openSec ? 'on' : '') + '">' + l + '</button>').join('') + '</div><div id="sxBody">';
+    if (openSec === 'info') h += infoSec(s);
+    else if (openSec === 'adv') h += advSec(s);
+    else if (openSec === 'check') h += checkSec(s);
+    else if (openSec === 'tix') h += tixSec(s);
+    else h += moneySec(s);
+    h += '</div><div class="err" id="sxErr"></div><button class="btn ghost" data-sx="close" style="margin-top:12px">Close</button>';
+    el.innerHTML = h;
+  }
+
+  const SHOW_FIELDS = [['venue', 'Venue'], ['city', 'City'], ['bands', 'Lineup / other bands'], ['stageTime', 'Set time'], ['setLength', 'Set length'],
+    ['contact', 'Day-of contact'], ['ticketPrice', 'Ticket price'], ['ticketLink', 'Ticket link'], ['eventLink', 'Event link'], ['details', 'Details'], ['notes', 'Notes']];
+  function infoSec(s) {
+    const edit = canShow('shows_edit') && s.row;
+    if (!edit) {
+      const rows = SHOW_FIELDS.filter(([k]) => s[k]).map(([k, l]) => '<div class="k">' + esc(l) + '</div><div class="v">' + linkify(s[k]) + '</div>').join('');
+      return '<div class="kv">' + (rows || '<div class="empty">No details yet.</div>') + '</div>' + (s.row ? '' : '<p class="note">This show only exists in the reconciliation records.</p>');
+    }
+    const sts = (showsData.d.statuses || []);
+    return '<label class="f">Status</label><select id="sxStatus">' + (sts.indexOf(s.status) === -1 ? '<option selected>' + esc(s.status || '') + '</option>' : '') +
+      sts.map((x) => '<option' + (x === s.status ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' +
+      SHOW_FIELDS.map(([k, l]) => '<label class="f">' + esc(l) + '</label>' + (k === 'details' || k === 'notes'
+        ? '<textarea data-fk="' + k + '">' + esc(s[k] || '') + '</textarea>' : '<input type="text" data-fk="' + k + '" value="' + esc(s[k] || '') + '">')).join('') +
+      '<button class="btn" data-sx="saveInfo">Save changes</button>';
+  }
+  function linkify(v) { v = String(v); return /^https?:\/\//i.test(v) ? '<a href="' + esc(v) + '" target="_blank" rel="noopener" style="color:var(--blue)">' + esc(v.replace(/^https?:\/\//, '').slice(0, 40)) + '</a>' : esc(v); }
+
+  function advSec(s) {
+    const edit = canShow('shows_edit');
+    const left = (s.checklist || []).filter((c) => !c.done).length;
+    return '<p class="sub">' + (left ? left + ' of ' + s.checklist.length + ' still needed.' : 'Everything’s advanced.') + (edit ? ' Tap an item to fill it in.' : '') + '</p>' +
+      (s.checklist || []).map((c) => '<div class="task"' + (edit ? ' data-adv="' + esc(c.key) + '" style="cursor:pointer"' : '') + '>' +
+        '<span class="tick' + (c.done ? ' done' : '') + '" style="cursor:inherit">' + (c.done ? '✓' : '') + '</span>' +
+        '<div class="li-main"><div class="t">' + esc(c.label) + (c.na ? ' <span class="badge">Not needed</span>' : '') + '</div>' +
+        (c.value ? '<div class="adv-v">' + linkify(c.value) + '</div>' : '') + '</div></div>').join('');
+  }
+  function advForm(s, c) {
+    const el = $('sxBody');
+    el.innerHTML = '<h3 style="font-size:16px">' + esc(c.label) + '</h3>' +
+      '<label class="f">' + (c.inShowsTab ? 'Value (saved to the Shows tab)' : 'Details') + '</label><textarea id="advVal">' + esc(c.value || '') + '</textarea>' +
+      '<div class="row"><button class="btn ghost" data-sx="advBack">Back</button>' +
+      (c.inShowsTab ? '' : '<button class="btn ghost" data-sx="advDone" data-k="' + esc(c.key) + '">' + (c.done && !c.value && !c.na ? 'Mark not done' : 'Done, no details') + '</button>') + '</div>' +
+      '<div class="row" style="margin-top:10px"><button class="btn ghost" data-sx="advNA" data-k="' + esc(c.key) + '">' + (c.na ? 'Needed after all' : 'Not needed') + '</button>' +
+      '<button class="btn" data-sx="advSave" data-k="' + esc(c.key) + '">Save</button></div>';
+  }
+
+  function checkSec(s) {
+    const x = extras[s.key];
+    if (!x) return '<div class="empty">Loading checklist…</div>';
+    if (x.error) return '<div class="err">' + esc(x.error) + '</div>';
+    const tick = x.can && x.can.tick;
+    const today = ymd(new Date());
+    const rowsOf = (arr) => arr.map((c) => '<div class="task"><button class="tick' + (c.done ? ' done' : '') + '" data-cl="' + esc(c.id) + '"' + (tick ? '' : ' disabled') + ' aria-label="Toggle">' + (c.done ? '✓' : '') + '</button>' +
+      '<div class="li-main"><div class="t">' + esc(c.item) + '</div><div class="m">' + (c.when ? '<span>' + esc(c.when) + '</span>' : '') +
+      (c.due && !c.done ? '<span class="badge' + (c.due < today ? ' over' : '') + '">Due ' + esc(dayLabel(toDate(c.due))) + '</span>' : '') +
+      (c.done && c.by ? '<span>' + esc(c.by) + (c.at ? ' · ' + esc(String(c.at).slice(0, 10)) : '') + '</span>' : '') + '</div></div></div>').join('');
+    const n = (arr) => arr.filter((c) => c.done).length + '/' + arr.length;
+    return (x.pre.length ? card('Before the show', n(x.pre), rowsOf(x.pre)) : '') + (x.post.length ? card('After the show', n(x.post), rowsOf(x.post)) : '') +
+      (!x.pre.length && !x.post.length ? '<div class="empty">No checklist items are turned on.</div>' : '') + (tick ? '' : '<p class="note">Garrett has checklist ticking turned off for members.</p>');
+  }
+
+  function tixSec(s) {
+    const x = extras[s.key];
+    if (!x) return '<div class="empty">Loading tickets…</div>';
+    if (x.error) return '<div class="err">' + esc(x.error) + '</div>';
+    const edit = x.can && x.can.tickets, T = x.totals || {};
+    let h = '<div class="card"><h2>Ticket sellers</h2><div class="stats">' + stat(T.sold + ' / ' + T.given, 'Sold / given', '') + stat(money(T.ours), 'Ours', 'pos') +
+      stat(money(T.owed), 'Still owed', T.owed ? 'warn' : '') + '</div>' +
+      (x.sellers.length ? '<ul class="list" style="margin-top:8px">' + x.sellers.map((p) => '<li' + (edit ? ' data-seller="' + esc(p.id) + '" style="cursor:pointer"' : '') + '><div class="li-main"><div class="li-title">' + esc(p.name) + '</div><div class="li-meta">' +
+        esc(p.sold + ' of ' + p.given + ' sold · ' + money(p.price) + (p.cut !== 100 ? ' · ' + p.cut + '% ours' : '')) + '</div></div><div class="li-right ' + (p.received ? 'pos' : 'warn') + '">' + esc(money(p.ours)) +
+        '<div class="li-meta">' + (p.received ? 'Received' : 'Owed') + '</div></div></li>').join('') + '</ul>' : '<div class="empty" style="margin-top:8px">No ticket sellers yet.</div>') +
+      (edit ? '<button class="btn ghost small" data-sx="addSeller" style="margin-top:10px">+ Seller</button>' : '') + '</div>';
+    h += '<div class="card"><h2><span>Guest list</span><span>' + (x.guestCount || 0) + '</span></h2>' +
+      (x.guests.length ? x.guests.map((g) => '<div class="task"><div class="li-main"><div class="t">' + esc(g.name) + (g.plus ? ' +' + g.plus : '') + '</div><div class="m">' +
+        (g.forWho ? '<span>For ' + esc(g.forWho) + '</span>' : '') + (g.note ? '<span>' + esc(g.note) + '</span>' : '') + '</div></div>' +
+        (edit ? '<button class="icon-btn" data-guestdel="' + esc(g.id) + '" aria-label="Remove guest">✕</button>' : '') + '</div>').join('') : '<div class="empty">Nobody on the list yet.</div>') +
+      (edit ? '<button class="btn ghost small" data-sx="addGuest" style="margin-top:10px">+ Guest</button>' : '') + '</div>';
+    return h;
+  }
+  function sellerForm(s, p) {
+    p = p || { given: '', sold: '', price: String(s.ticketPrice || '').replace(/[^0-9.]/g, ''), cut: 100, received: false };
+    $('sxBody').innerHTML = '<h3 style="font-size:16px">' + (p.id ? esc(p.name) : 'New ticket seller') + '</h3>' +
+      '<label class="f">Name</label><input type="text" id="tsName" value="' + esc(p.name || '') + '">' +
+      '<div class="row"><div style="flex:1"><label class="f">Given</label><input type="text" inputmode="numeric" id="tsGiven" value="' + esc(p.given) + '"></div>' +
+      '<div style="flex:1"><label class="f">Sold</label><input type="text" inputmode="numeric" id="tsSold" value="' + esc(p.sold) + '"></div></div>' +
+      '<div class="row"><div style="flex:1"><label class="f">Price $</label><input type="text" inputmode="decimal" id="tsPrice" value="' + esc(p.price) + '"></div>' +
+      '<div style="flex:1"><label class="f">Our cut %</label><input type="text" inputmode="numeric" id="tsCut" value="' + esc(p.cut) + '"></div></div>' +
+      '<label class="f"><input type="checkbox" id="tsRec"' + (p.received ? ' checked' : '') + '> Money received</label><br>' +
+      '<label class="f">Method (optional)</label><input type="text" id="tsMethod" value="' + esc(p.method || '') + '" placeholder="Cash, Venmo…">' +
+      '<label class="f">Notes (optional)</label><input type="text" id="tsNotes" value="' + esc(p.notes || '') + '">' +
+      '<div class="row">' + (p.id ? '<button class="btn ghost" data-sx="sellerDel" data-id="' + esc(p.id) + '">Delete</button>' : '<button class="btn ghost" data-sx="toTix">Back</button>') +
+      '<button class="btn" data-sx="sellerSave" data-id="' + esc(p.id || '') + '">Save</button></div>';
+  }
+  function guestForm() {
+    $('sxBody').innerHTML = '<h3 style="font-size:16px">Add to guest list</h3>' +
+      '<label class="f">Name</label><input type="text" id="gName">' +
+      '<div class="row"><div style="flex:1"><label class="f">Plus</label><input type="text" inputmode="numeric" id="gPlus" value="0"></div>' +
+      '<div style="flex:2"><label class="f">For</label><select id="gFor">' + ((showsData && showsData.members) || []).map((m) => '<option' + (m === session.name ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></div></div>' +
+      '<label class="f">Note (optional)</label><input type="text" id="gNote">' +
+      '<div class="row"><button class="btn ghost" data-sx="toTix">Back</button><button class="btn" data-sx="guestSave">Add</button></div>';
+  }
+
+  function moneySec(s) {
+    let h = '';
+    const r = s.recon;
+    if (r) {
+      h += '<div class="card"><h2>Reconciliation</h2><div class="stats">' + stat(money(r.gross), 'Gross', '') + stat(money(r.merchNet), 'Merch net', '') +
+        stat(money(r.totalNet), 'Total net', (r.totalNet || 0) >= 0 ? 'pos' : 'neg') + '</div>' +
+        '<div class="kv" style="margin-top:10px">' + [['Attendance', r.attendance], ['Band tickets', r.bandTickets], ['Door tickets', r.doorTickets], ['Comps', r.comps],
+          ['Expenses', r.expenses ? money(r.expenses) : ''], ['Show net', r.showNet ? money(r.showNet) : '']].filter((x) => x[1]).map((x) => '<div class="k">' + x[0] + '</div><div class="v">' + esc(x[1]) + '</div>').join('') + '</div>' +
+        (r.fileUrl ? '<a class="btn ghost small" style="margin-top:10px;text-decoration:none" href="' + esc(r.fileUrl) + '" target="_blank" rel="noopener">Open reconciliation sheet</a>' : '') + '</div>';
+    }
+    const sheetNums = [['Payout', s.payout], ['Merch', s.merch], ['Tips', s.tips], ['Media', s.media], ['Gross', s.gross]].filter((x) => x[1]);
+    if (sheetNums.length) h += '<div class="card"><h2>From the Shows tab</h2><div class="kv">' + sheetNums.map((x) => '<div class="k">' + x[0] + '</div><div class="v">' + esc(money(x[1])) + '</div>').join('') + '</div></div>';
+    if (s.row) {
+      const x = extras[s.key];
+      if (!x) h += '<div class="empty">Checking reconciliation status…</div>';
+      else if (x.error) h += '<div class="err">' + esc(x.error) + '</div>';
+      else if (x.recon) h += '<div class="card"><h2>Reconciliation file</h2><div class="sub">Started ' + esc(String(x.recon.started).slice(0, 10)) + (x.recon.by ? ' by ' + esc(x.recon.by) : '') + '</div>' +
+        '<a class="btn small" style="margin-top:10px;text-decoration:none" href="' + esc(x.recon.url) + '" target="_blank" rel="noopener">Open it</a></div>';
+      else if (!r && x.can && x.can.recon) {
+        const left = (x.post || []).filter((c) => !c.done).length;
+        h += '<div class="card"><h2>Reconciliation</h2><p class="sub">Makes a reconciliation sheet from the template with the ticket counter and guest list filled in.' +
+          (left ? ' ' + left + ' after-show checklist item' + (left === 1 ? ' is' : 's are') + ' still open' + (isAdmin() ? '; you can start anyway.' : '; finish those first.') : '') + '</p>' +
+          (isUp(s) ? '<p class="note">This show hasn’t happened yet.</p>' : '') +
+          '<button class="btn" data-sx="recon"' + (left && !isAdmin() ? ' disabled' : '') + '>Start reconciliation</button></div>';
+      }
+    }
+    return h || '<div class="empty">No money recorded for this show yet.</div>';
+  }
+
+  // ----- sheet actions -----
+  function sxBusy(btn, on, label) { if (!btn) return; btn.disabled = on; if (on) { btn.dataset.l = btn.textContent; btn.innerHTML = '<span class="spin"></span>'; } else btn.textContent = label || btn.dataset.l || 'Save'; }
+  async function sxRun(btn, fn, okMsg, after) {
+    $('sxErr').textContent = ''; sxBusy(btn, true);
+    try { const res = await fn(); if (okMsg) toast(okMsg); if (after) await after(res); }
+    catch (er) { if (handleAuthError(er)) return; $('sxErr').textContent = er.message; sxBusy(btn, false); }
+  }
+  const refreshExtras = async () => { await loadExtras(openKey); };
+
+  $('sheet').addEventListener('click', async (e) => {
+    if (!$('showSheet')) return;
+    const s = findShow(openKey);
+    const sec = e.target.closest('[data-sec]');
+    if (sec) { openSec = sec.dataset.sec; renderShowSheet(); return; }
+    const adv = e.target.closest('[data-adv]');
+    if (adv && s) { const c = s.checklist.find((x) => x.key === adv.dataset.adv); if (c) advForm(s, c); return; }
+    const cl = e.target.closest('[data-cl]');
+    if (cl && s) {
+      const x = extras[s.key]; const item = x && x.pre.concat(x.post).find((c) => c.id === cl.dataset.cl); if (!item) return;
+      const prev = item.done; item.done = !prev; item.by = session.name; item.at = ymd(new Date()); renderShowSheet();
+      try { await call('tdToggleChecklist', [s.key, item.id, item.done]); if (item.done) toast('Checked: ' + item.item); }
+      catch (er) { if (handleAuthError(er)) return; item.done = prev; renderShowSheet(); toast('Couldn’t update it: ' + er.message); }
+      return;
+    }
+    const sel = e.target.closest('[data-seller]');
+    if (sel && s) { const p = extras[s.key].sellers.find((y) => y.id === sel.dataset.seller); if (p) sellerForm(s, p); return; }
+    const gd = e.target.closest('[data-guestdel]');
+    if (gd) { if (!confirm('Remove this guest?')) return; return sxRun(null, () => call('tdDeleteGuest', [gd.dataset.guestdel]), 'Guest removed', refreshExtras); }
+    const b = e.target.closest('[data-sx]'); if (!b) return;
+    const act = b.dataset.sx;
+    if (act === 'close') { closeSheet(); openKey = null; return; }
+    if (!s) return;
+    if (act === 'saveInfo') {
+      const fields = {};
+      document.querySelectorAll('#sxBody [data-fk]').forEach((i) => { const k = i.dataset.fk, v = i.value.trim(); if (v !== String(s[k] == null ? '' : s[k])) fields[k] = v; });
+      const status = $('sxStatus').value;
+      if (!Object.keys(fields).length && status === s.status) { toast('Nothing changed'); return; }
+      return sxRun(b, () => call('tdSaveShow', [{ row: s.row, fields, status: status !== s.status ? status : '' }]), 'Show saved', () => loadShows(true));
+    }
+    if (act === 'advBack') { renderShowSheet(); return; }
+    if (act === 'advSave' || act === 'advNA' || act === 'advDone') {
+      const c = s.checklist.find((x) => x.key === b.dataset.k); if (!c) return;
+      let value = $('advVal').value.trim(), status;
+      if (act === 'advNA') { status = c.na ? '' : 'N/A'; if (status === 'N/A') value = c.inShowsTab ? c.value : ''; }
+      else if (act === 'advDone') { const undo = c.done && !c.value && !c.na; status = undo ? '' : 'Done'; value = ''; }
+      else status = value ? 'Done' : '';
+      return sxRun(b, () => call('tdSetAdvance', [s.row, c.key, value, status]), 'Saved', async () => { openSec = 'adv'; await loadShows(true); renderShowSheet(); });
+    }
+    if (act === 'addSeller') { sellerForm(s, null); return; }
+    if (act === 'addGuest') { guestForm(); return; }
+    if (act === 'toTix') { renderShowSheet(); return; }
+    if (act === 'sellerSave') {
+      const v = { id: b.dataset.id || '', key: s.key, name: $('tsName').value.trim(), given: $('tsGiven').value, sold: $('tsSold').value, price: $('tsPrice').value,
+        cut: $('tsCut').value || 100, received: $('tsRec').checked, method: $('tsMethod').value.trim(), notes: $('tsNotes').value.trim() };
+      if (!v.name) { $('sxErr').textContent = 'Add a name.'; return; }
+      return sxRun(b, () => call('tdSaveSeller', [v]), 'Seller saved', refreshExtras);
+    }
+    if (act === 'sellerDel') { if (!confirm('Delete this ticket seller?')) return; return sxRun(b, () => call('tdDeleteSeller', [b.dataset.id]), 'Seller deleted', refreshExtras); }
+    if (act === 'guestSave') {
+      const v = { key: s.key, name: $('gName').value.trim(), plus: $('gPlus').value || 0, forWho: $('gFor') ? $('gFor').value : session.name, note: $('gNote').value.trim() };
+      if (!v.name) { $('sxErr').textContent = 'Add a name.'; return; }
+      return sxRun(b, () => call('tdSaveGuest', [v]), 'Guest added', refreshExtras);
+    }
+    if (act === 'recon') {
+      const x = extras[s.key]; const left = (x.post || []).filter((c) => !c.done).length;
+      if (!confirm(left ? left + ' after-show item(s) are still open. Start the reconciliation anyway?' : 'Start the reconciliation sheet for this show?')) return;
+      return sxRun(b, () => call('tdStartRecon', [s.key, left > 0]), 'Reconciliation started', async (url) => { await refreshExtras(); if (url) window.open(url, '_blank'); });
+    }
+  });
+
+  // ----- add show -----
+  function openAddShow() {
+    const sts = (showsData && showsData.d && showsData.d.statuses) || ['Tentative', 'Confirmed'];
+    openSheet('<h3>New show</h3>' +
+      '<label class="f">Date</label><input type="date" id="nsDate">' +
+      '<label class="f">Venue</label><input type="text" id="nsVenue">' +
+      '<label class="f">City</label><input type="text" id="nsCity">' +
+      '<label class="f">Other bands (optional)</label><input type="text" id="nsBands">' +
+      '<div class="row"><div style="flex:1"><label class="f">Set time (optional)</label><input type="time" id="nsStart"></div>' +
+      '<div style="flex:1"><label class="f">Status</label><select id="nsStatus">' + sts.map((x) => '<option' + (x === 'Tentative' ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div></div>' +
+      '<label class="f">Contact (optional)</label><input type="text" id="nsContact">' +
+      '<label class="f">Notes (optional)</label><textarea id="nsNotes"></textarea>' +
+      '<label class="f"><input type="checkbox" id="nsCal" checked> Add to the band calendar</label>' +
+      '<div class="err" id="nsErr"></div><div class="row" style="margin-top:10px"><button class="btn ghost" id="nsCancel">Cancel</button><button class="btn" id="nsSave">Add show</button></div>');
+    $('nsCancel').onclick = closeSheet;
+    $('nsSave').onclick = async () => {
+      const v = { date: $('nsDate').value, venue: $('nsVenue').value.trim(), city: $('nsCity').value.trim(), bands: $('nsBands').value.trim(), start: $('nsStart').value,
+        status: $('nsStatus').value, contact: $('nsContact').value.trim(), notes: $('nsNotes').value.trim(), addToCalendar: $('nsCal').checked };
+      if (!v.date || !v.venue) { $('nsErr').textContent = 'A date and venue are required.'; return; }
+      const b = $('nsSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try { await call('tdAddShow', [v]); closeSheet(); toast('Show added'); showFilter = 'upcoming'; loadShows(); }
+      catch (er) { if (handleAuthError(er)) return; $('nsErr').textContent = er.message; b.disabled = false; b.textContent = 'Add show'; }
+    };
+  }
+
+  $('showList').addEventListener('click', (e) => { const r = e.target.closest('[data-show]'); if (r) openShow(r.dataset.show); });
+  $('showChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; showFilter = c.dataset.f; renderShows(); });
+  $('addShow').onclick = openAddShow;
+
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
   // Band list: tdTasks -> {tasks:[]}, fields id, title, details, assignee, assignees[], due, status, priority, area, canEdit, mine
@@ -1320,7 +1687,7 @@
 
   // ----- add task sheet -----
   function openSheet(html) { $('sheet').innerHTML = html; $('sheetBg').hidden = false; }
-  function closeSheet() { $('sheetBg').hidden = true; $('sheet').innerHTML = ''; }
+  function closeSheet() { $('sheetBg').hidden = true; $('sheet').innerHTML = ''; openKey = null; }
 
   function openAddTask() {
     const members = (tasksData && tasksData.members) || [];
@@ -1406,11 +1773,11 @@
   // ---------- wire up ----------
   $('loginBtn').onclick = doLogin;
   $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : loadHome());
+  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? loadShows() : loadHome());
   $('menuBtn').onclick = () => { if (confirm('Sign out on this phone?')) signOut(); };
   $('openFull').onclick = () => { window.open(API_URL + '?k=' + encodeURIComponent(session.key), '_blank'); };
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => goTab(b.dataset.tab); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : loadHome()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? loadShows() : loadHome()); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
