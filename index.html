@@ -212,6 +212,7 @@
       <button data-v="music" class="on">Music</button>
       <button data-v="merch">Merch</button>
       <button data-v="content">Content</button>
+      <button data-v="report">Report</button>
     </div>
     <div id="bandErr" class="err"></div>
     <div id="bandList"></div>
@@ -372,7 +373,7 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    store.del(STORE); store.del(CACHE); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
     $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
@@ -384,7 +385,7 @@
     tab = 'home'; show('app');
     $('greet').textContent = 'Hi ' + (session.name || '');
     $('roleLine').textContent = isAdmin() ? 'Stage Garrett LLC · Admin' : 'Twisted Dragon · Band member';
-    taskSrc = isAdmin() ? 'llc' : 'band';
+    taskSrc = isAdmin() ? 'llc' : 'band'; if (!isAdmin()) taskFilter = 'mine';
     $('taskSource').hidden = !isAdmin();
     installTip();
     const cached = store.get(CACHE);
@@ -2231,6 +2232,7 @@
   });
 
   // ================= BAND TAB: MUSIC · MERCH · CONTENT =================
+
   // tdMusic -> {songs:[{key,row,title,type,status,length,secs,bpm,key2,tuning,backing,vocal,starts,ends,notes,link,releases[],sets[{id,name,date}]}],
   //   setlists:[{id,name,show,date,status,items:[{t,note}|{t,extra:true,mins}],notes,createdBy,updated,updatedBy}], statuses, types, setStatuses}
   // tdSaveSong({key?,title,type,status,length,bpm,key2,tuning,backing,vocal,starts,ends,notes,link}) [songs_edit]
@@ -2253,6 +2255,7 @@
   async function ensureBandCan() { if (bandCan || isAdmin()) return; try { const b = await call('tdBoot'); bandCan = b.can || {}; } catch (e) { bandCan = {}; } }
   async function loadBand() {
     $('bandErr').textContent = '';
+    if (bandView === 'report') { renderReport(); return; }
     const has = bandView === 'music' ? musicData : bandView === 'merch' ? merchData : contentData;
     if (has) renderBand(); else $('bandList').innerHTML = '<div class="empty">Loading…</div>';
     try {
@@ -2263,7 +2266,7 @@
       renderBand();
     } catch (e) { if (handleAuthError(e)) return; $('bandErr').textContent = navigator.onLine === false ? 'You’re offline.' : e.message; }
   }
-  function renderBand() { if (bandView === 'music') renderMusic(); else if (bandView === 'merch') renderMerch(); else renderContent(); }
+  function renderBand() { if (bandView === 'music') renderMusic(); else if (bandView === 'merch') renderMerch(); else if (bandView === 'report') renderReport(); else renderContent(); }
 
   // ---------- MUSIC ----------
   function renderMusic() {
@@ -2504,6 +2507,319 @@
     }
   });
 
+  // ================= BAND TASKS (phase 8b): open items, detail, steps, notes, SOPs; band report =================
+  // tdTasks -> {tasks:[{id,title,details,assignee,assignees[],due,status,priority,area,show,sop,checklist[{t,done}],createdBy,created,updated,updatedBy,done,notes,mine,content,source,contact,kind,canEdit}],
+  //   sops:[{id,title,area,summary,link,steps,owner,updated}], statuses, priorities, areas, people, canCreate, sheetUrl, today}
+  // tdSaveTask(p{id?,title,details,due,assignees[],priority,area,show,sop,checklist,content?})  tdSetTaskStatus(id,st)  tdToggleCheck(id,idx,done) -> checklist  tdAddTaskNote(id,note)  tdDeleteTask(id)[admin]
+  // tdSaveSop(p{id?,title,area,owner,summary,steps,link})[admin]  tdDeleteSop(id)[admin]
+  // tdOpenItems -> {items:[{id,src,title,sub,due,pri,who,mine,key,item,rel,step,row}], can{tick,releases}}   tdReport(from,to)
+  let oiData = null, oiMine = false, oiSrc = '', btWho = '', btArea = '', btKind = '';
+  const TS_C = { 'To do': ['#2a2e38', '#c9ced8'], 'In progress': ['#16304f', '#9cc3ff'], 'Waiting': ['#3d3214', '#f1c77a'], 'Done': ['#123826', '#7fe0b2'] };
+  const tsPill = (st) => { const c = TS_C[st] || TS_C['To do']; return '<span class="badge" style="background:' + c[0] + ';color:' + c[1] + ';border-color:transparent">' + esc(st) + '</span>'; };
+  const OI_SRC = { task: ['Task', '#c9ced8'], pre: ['Pre-show', 'var(--blue)'], post: ['Post-show', 'var(--blue)'], advance: ['Advancing', 'var(--blue)'], release: ['Release', '#c4a7f0'], approve: ['Approve', 'var(--amber)'], claim: ['Open post', 'var(--amber)'], request: ['Request', 'var(--red)'], lead: ['Follow-up', '#8fd6a8'], deadline: ['⏰ Deadline', '#f0a868'] };
+  const OI_FILTERS = [['', 'Everything'], ['task', 'Tasks'], ['deadline', '⏰ Deadlines'], ['show', 'Shows'], ['release', 'Releases'], ['content', 'Content'], ['booking', 'Booking & calendar']];
+  const oiGroup = (x) => x.src === 'task' ? 'task' : x.src === 'deadline' ? 'deadline' : (x.src === 'pre' || x.src === 'post' || x.src === 'advance') ? 'show' : x.src === 'release' ? 'release' : (x.src === 'approve' || x.src === 'claim') ? 'content' : 'booking';
+  const addDaysS = (iso, n) => { const d = toDate(iso) || new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+  const BT = () => (tasksData && tasksData.band && Array.isArray(tasksData.band.tasks)) ? tasksData.band : { tasks: [], sops: [], statuses: [], priorities: [], areas: [], people: [] };
+  const findBT = (id) => BT().tasks.find((t) => t.id === id);
+  const findSop = (id) => (BT().sops || []).find((x) => x.id === id);
+  const showLbl = (key) => { if (!key) return ''; const s = showsData && showsData.d && (showsData.d.shows || []).find((x) => x.key === key); if (s) return dL(s.date) + ' · ' + (s.venue || 'Show'); const [d, v] = String(key).split('|'); return (/^\d{4}-/.test(d) ? dL(d) : d) + (v ? ' · ' + v : ''); };
+  function dueChip(t) {
+    if (!t.due) return ''; const td = ymd(new Date()), late = t.status !== 'Done' && t.due < td, soon = t.status !== 'Done' && !late && t.due <= addDaysS(td, 3);
+    const lbl = t.due === td ? 'Due today' : t.due === addDaysS(td, 1) ? 'Due tomorrow' : 'Due ' + dL(t.due) + (t.due.slice(0, 4) !== td.slice(0, 4) ? ' ' + t.due.slice(0, 4) : '');
+    return '<span class="badge' + (late ? ' over' : '') + '"' + (soon ? ' style="color:#f1c77a;border-color:#4a3f1c"' : '') + '>' + (late ? 'Late · ' : '') + esc(lbl) + '</span>';
+  }
+  function btRow(t) {
+    const n = t.checklist.length, d = t.checklist.filter((c) => c.done).length, done = t.status === 'Done';
+    return '<div class="task" data-bt="' + esc(t.id) + '" style="cursor:pointer"><button class="tick' + (done ? ' done' : '') + '" data-btq="' + esc(t.id) + '"' + (t.canEdit ? '' : ' disabled') + ' aria-label="Mark done">' + (done ? '✓' : '') + '</button>' +
+      '<div class="li-main"><div class="t" style="' + (done ? 'text-decoration:line-through;color:var(--muted)' : '') + '">' + esc(t.title) + '</div><div class="m">' +
+      (t.kind === 'deadline' ? '<span style="color:#f0a868">⏰ Deadline</span>' : '') + dueChip(t) + (t.status !== 'To do' && !done ? tsPill(t.status) : '') + (t.priority !== 'Normal' ? '<span class="badge' + (t.priority === 'High' ? ' high' : '') + '">' + esc(t.priority) + '</span>' : '') +
+      (t.area ? '<span>' + esc(t.area) + '</span>' : '') + (n ? '<span>' + d + '/' + n + ' steps</span>' : '') + (t.show ? '<span>🎤 ' + esc(showLbl(t.show)) + '</span>' : '') + (t.sop ? '<span>📘 SOP</span>' : '') + (t.content ? '<span>📣 Post</span>' : '') +
+      '<span>' + esc((t.assignees && t.assignees.length ? t.assignees : [t.assignee]).join(', ')) + '</span></div></div></div>';
+  }
+  function renderBandTasks() {
+    const T = BT(), f = taskFilter, td = ymd(new Date());
+    if (f === 'sops') return sopListHtml();
+    if (f === 'items') { if (!oiData) loadOpenItems(); return openItemsHtml(); }
+    let L = T.tasks.filter((t) => f === 'done' ? t.status === 'Done' : t.status !== 'Done');
+    if (f === 'mine') L = T.tasks.filter((t) => t.mine && t.status !== 'Done');
+    if (btWho) L = L.filter((t) => btWho === 'Everyone' ? t.assignee === 'Everyone' : (t.assignee === 'Everyone' || (t.assignees || []).indexOf(btWho) > -1));
+    if (btArea) L = L.filter((t) => t.area === btArea);
+    if (btKind === 'deadline') L = L.filter((t) => t.kind === 'deadline'); else if (btKind === 'other') L = L.filter((t) => t.kind !== 'deadline');
+    const pr = { High: 0, Normal: 1, Low: 2 };
+    L.sort((a, b) => f === 'done' ? (b.done || '').localeCompare(a.done || '') : (a.due || '9999').localeCompare(b.due || '9999') || (pr[a.priority] - pr[b.priority]));
+    const nDl = T.tasks.filter((t) => t.kind === 'deadline' && (f === 'done') === (t.status === 'Done')).length;
+    const chip = (attr, val, cur, label) => '<button class="chip' + (cur === val ? ' on' : '') + '" ' + attr + '="' + esc(val) + '">' + esc(label) + '</button>';
+    const areas = (T.areas || []).filter((a) => T.tasks.some((t) => t.area === a));
+    let h = '<div class="chips">' + chip('data-btk', '', btKind, 'All types') + chip('data-btk', 'deadline', btKind, '⏰ Deadlines' + (nDl ? ' (' + nDl + ')' : '')) + chip('data-btk', 'other', btKind, 'Everything else') + '</div>' +
+      '<div class="chips">' + chip('data-btw', '', btWho, 'Anyone') + (T.people || []).map((p) => chip('data-btw', p, btWho, p)).join('') + '</div>' +
+      (areas.length > 1 ? '<div class="chips">' + chip('data-bta', '', btArea, 'All areas') + areas.map((a) => chip('data-bta', a, btArea, a)).join('') + '</div>' : '');
+    if (f === 'done') h += card('Done', L.length, L.slice(0, 100).map(btRow).join('') || '<div class="empty">Nothing finished yet.</div>');
+    else {
+      const wk = addDaysS(td, 7), g = [['Late', (t) => t.due && t.due < td], ['This week', (t) => t.due && t.due >= td && t.due <= wk], ['Later', (t) => t.due && t.due > wk], ['No due date', (t) => !t.due]];
+      const body = g.map(([lbl, fn]) => { const xs = L.filter(fn); return xs.length ? card(lbl, xs.length, xs.map(btRow).join('')) : ''; }).join('');
+      h += body || '<div class="card"><div class="empty">' + (f === 'mine' ? 'Nothing on your plate. 🎉' : 'No open tasks.') + (T.canCreate ? ' Tap + to add one.' : '') + '</div></div>';
+    }
+    if (!T.canCreate) h += '<p class="note">You can update tasks assigned to you or to Everyone. Garrett hands out new tasks.</p>';
+    if (T.sheetUrl) h += '<a class="btn ghost small" style="text-decoration:none;margin-top:8px" href="' + esc(T.sheetUrl) + '" target="_blank" rel="noopener">Open the Tasks sheet</a>';
+    return h;
+  }
+  function bandTaskDetail(id) {
+    const t = findBT(id); if (!t) return;
+    const e = t.canEdit, sop = t.sop && findSop(t.sop);
+    const kv = [['Assigned to', t.assignee], ['Due', t.due ? toDate(t.due).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : ''], ['Priority', t.priority !== 'Normal' ? t.priority : ''], ['Area', t.area],
+      ['Show', t.show ? showLbl(t.show) : ''], ['Contact', t.contact], ['Added', (t.createdBy || '') + (t.created ? ' · ' + dL(t.created.slice(0, 10)) : '')], ['Finished', t.done ? dL(t.done) : '']].filter((x) => x[1]);
+    let details = '';
+    if (t.details) {
+      if (t.kind === 'deadline') {
+        const lab = { 'WHAT': 'What', 'FROM THEIR NOTES': 'From their notes', 'LINK': 'Link', 'WHO': 'Who', 'NEXT STEP': 'Next step' };
+        details = '<div class="card" style="display:grid;gap:8px;font-size:14px">' + String(t.details).split('\n').map((l) => { const m = /^([A-Z][A-Z ]+):\s*(.*)$/.exec(l); return m
+          ? '<div><div class="note" style="text-transform:uppercase;font-size:11px">' + esc(lab[m[1]] || m[1]) + '</div><div>' + (m[1] === 'LINK' ? linkText(m[2]) : m[1] === 'FROM THEIR NOTES' ? '<i>' + esc(m[2]) + '</i>' : esc(m[2])) + '</div></div>' : '<div class="note">' + esc(l) + '</div>'; }).join('') + '</div>';
+      } else details = '<div class="card" style="white-space:pre-wrap;font-size:14px">' + linkText(t.details) + '</div>';
+    }
+    openSheet('<div id="btSheet"><div class="row" style="align-items:flex-start"><h3 style="flex:1;margin:0">' + esc(t.title) + '</h3>' + tsPill(t.status) + '</div>' +
+      '<div class="kv" style="margin-top:10px">' + kv.map((x) => '<div class="k">' + esc(x[0]) + '</div><div class="v">' + esc(x[1]) + '</div>').join('') +
+      (sop ? '<div class="k">SOP</div><div class="v"><a href="#" style="color:var(--blue)" data-btx="sop" data-id="' + esc(sop.id) + '">📘 ' + esc(sop.title) + '</a></div>' : '') + (t.content ? '<div class="k">Post</div><div class="v">📣 ' + esc(t.content) + '</div>' : '') + '</div>' + details +
+      (e ? '<div class="chips" style="margin-top:10px">' + (BT().statuses || []).map((st) => '<button class="chip' + (st === t.status ? ' on' : '') + '" data-btx="status" data-st="' + esc(st) + '" data-id="' + esc(t.id) + '">' + esc(st) + '</button>').join('') + '</div>' : '') +
+      (t.checklist.length ? '<div class="card"><h2><span>Steps</span><span>' + t.checklist.filter((c) => c.done).length + '/' + t.checklist.length + '</span></h2>' + t.checklist.map((c, i) => '<label class="task" style="gap:10px;align-items:center' + (e ? ';cursor:pointer' : '') + '"><input type="checkbox" data-btstep="' + i + '" data-id="' + esc(t.id) + '"' + (c.done ? ' checked' : '') + (e ? '' : ' disabled') + ' style="width:18px;height:18px;margin:0;accent-color:var(--green)"><span style="flex:1;' + (c.done ? 'text-decoration:line-through;color:var(--muted)' : '') + '">' + esc(c.t) + '</span></label>').join('') + '</div>' : '') +
+      '<div class="card"><h2>Notes</h2>' + (t.notes ? '<div style="white-space:pre-wrap;font-size:14px;max-height:220px;overflow:auto">' + esc(t.notes) + '</div>' : '<p class="note">No notes yet.</p>') +
+      (e ? '<textarea id="btNote" placeholder="Add an update. It’s saved with today’s date and your name."></textarea><button class="btn ghost small" data-btx="note" data-id="' + esc(t.id) + '">Add note</button>' : '') + '</div>' +
+      (e ? '<div class="row"><button class="btn ghost" data-btx="edit" data-id="' + esc(t.id) + '">Edit task</button>' + (isAdmin() ? '<button class="btn ghost" style="color:var(--red)" data-btx="del" data-id="' + esc(t.id) + '">Delete</button>' : '') + '</div>' : '<p class="note">This task isn’t assigned to you, so it’s view-only.</p>') +
+      '<div class="err" id="btErr"></div><button class="btn ghost" data-btx="close" style="margin-top:10px">Close</button></div>');
+  }
+  function bandTaskForm(id, pre) {
+    const T = BT(), t = id ? findBT(id) : Object.assign({ assignee: isAdmin() ? 'Everyone' : session.name, assignees: [isAdmin() ? 'Everyone' : session.name], priority: 'Normal', checklist: [] }, pre || {});
+    const reassign = isAdmin() || !!T.canCreate;
+    const shows = ((showsData && showsData.d && showsData.d.shows) || []).filter((s) => s.upcoming || s.key === t.show);
+    const o = (v, l, cur) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(l) + '</option>';
+    const who = t.assignees && t.assignees.length ? t.assignees : [t.assignee];
+    openSheet('<div id="btSheet"><h3>' + (id ? 'Edit task' : 'New task') + '</h3>' +
+      '<label class="f">Task</label><input type="text" id="tfTitle" value="' + esc(t.title || '') + '" placeholder="e.g. Send stage plot to Minibar">' +
+      '<label class="f">Details</label><textarea id="tfDetails">' + esc(t.details || '') + '</textarea>' +
+      '<label class="f">Assigned to (pick one or more)</label><div class="chips" id="tfWho">' + (T.people || []).map((p) => '<button class="chip' + (who.indexOf(p) > -1 ? ' on' : '') + '" data-who="' + esc(p) + '"' + (reassign ? '' : ' disabled') + '>' + esc(p) + '</button>').join('') + '</div>' +
+      '<label class="f">Due</label><input type="date" id="tfDue" value="' + esc(t.due || '') + '">' +
+      '<div class="row"><div style="flex:1"><label class="f">Priority</label><select id="tfPri">' + (T.priorities || ['High', 'Normal', 'Low']).map((p) => o(p, p, t.priority)).join('') + '</select></div>' +
+      '<div style="flex:1"><label class="f">Area</label><select id="tfArea">' + o('', '—', t.area || '') + (T.areas || []).map((a) => o(a, a, t.area)).join('') + '</select></div></div>' +
+      '<label class="f">For a show (optional)</label><select id="tfShow">' + o('', 'Not tied to a show', t.show || '') + shows.map((s) => o(s.key, dL(s.date) + ' · ' + (s.venue || 'Show'), t.show)).join('') + (t.show && !shows.some((s) => s.key === t.show) ? o(t.show, showLbl(t.show), t.show) : '') + '</select>' +
+      (contentData ? '<label class="f">For a post (optional)</label><select id="tfPost">' + o('', 'Not tied to a post', t.content || '') + contentData.posts.filter((x) => x.id && (x.status !== 'Posted' || x.id === t.content)).map((x) => o(x.id, (x.date ? (x.day || dL(x.date)) + ' · ' : 'Idea · ') + x.idea.slice(0, 60), t.content)).join('') + '</select>' : '') +
+      '<label class="f">SOP (optional)</label><select id="tfSop">' + o('', (T.sops || []).length ? 'No SOP' : 'No SOPs yet', t.sop || '') + (T.sops || []).map((x) => o(x.id, x.title, t.sop)).join('') + '</select>' +
+      '<label class="f">Steps (one per line, optional)</label><textarea id="tfSteps" rows="4" placeholder="Find the stage plot&#10;Email it to the venue">' + esc(t.checklist.map((c) => c.t).join('\n')) + '</textarea>' +
+      (reassign ? '' : '<p class="note">Only Garrett can hand a task to someone else.</p>') +
+      '<div class="err" id="btErr"></div><div class="row"><button class="btn ghost" data-btx="' + (id ? 'back' : 'close') + '" data-id="' + esc(id || '') + '">' + (id ? 'Back' : 'Cancel') + '</button><button class="btn" data-btx="save" data-id="' + esc(id || '') + '">' + (id ? 'Save' : 'Add task') + '</button></div></div>');
+  }
+  function sopListHtml() {
+    const X = BT().sops || [];
+    return '<p class="note">How the band does things. Link one to a task so whoever has it can follow the steps.</p>' +
+      card('SOPs', X.length, X.map((x) => { const n = BT().tasks.filter((t) => t.sop === x.id && t.status !== 'Done').length;
+        return '<div class="task" data-sop="' + esc(x.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">📘 ' + esc(x.title) + '</div><div class="m">' + (x.area ? '<span>' + esc(x.area) + '</span>' : '') + (x.owner ? '<span>Owner: ' + esc(x.owner) + '</span>' : '') +
+          (n ? '<span>' + n + ' open task' + (n > 1 ? 's' : '') + '</span>' : '') + (x.link ? '<span>🔗 Doc</span>' : '') + '</div></div></div>'; }).join('') || '<div class="empty">No SOPs yet.' + (isAdmin() ? ' Add the first one below.' : ' Garrett will add them here.') + '</div>') +
+      (isAdmin() ? '<button class="btn" data-sopnew="1">Add an SOP</button>' : '');
+  }
+  function sopDetail(id) {
+    const x = findSop(id); if (!x) return;
+    const steps = String(x.steps || '').split('\n').map((s) => s.trim()).filter(Boolean), ts = BT().tasks.filter((t) => t.sop === id && t.status !== 'Done');
+    openSheet('<div id="btSheet"><h3>📘 ' + esc(x.title) + '</h3><p class="note">' + esc([x.area, x.owner ? 'Owner: ' + x.owner : '', x.updated ? 'Updated ' + dL(x.updated.slice(0, 10)) : ''].filter(Boolean).join(' · ')) + '</p>' +
+      (x.summary ? '<div class="card" style="white-space:pre-wrap;font-size:14px">' + esc(x.summary) + '</div>' : '') +
+      (steps.length ? '<div class="card"><h2>Steps</h2><ol style="margin:0;padding-left:20px">' + steps.map((s) => '<li style="margin:6px 0">' + esc(s.replace(/^\d+[.)]\s*/, '')) + '</li>').join('') + '</ol></div>' : '') +
+      (x.link ? '<a class="btn" style="text-decoration:none" href="' + esc(x.link) + '" target="_blank" rel="noopener">Open the full SOP</a>' : '') +
+      (ts.length ? card('Open tasks using this', ts.length, ts.map(btRow).join('')) : '') +
+      (isAdmin() ? '<div class="row" style="margin-top:10px"><button class="btn ghost" data-btx="sopEdit" data-id="' + esc(id) + '">Edit</button><button class="btn ghost" style="color:var(--red)" data-btx="sopDel" data-id="' + esc(id) + '">Delete</button></div>' : '') +
+      '<div class="err" id="btErr"></div><button class="btn ghost" data-btx="close" style="margin-top:10px">Close</button></div>');
+  }
+  function sopForm(id) {
+    const x = id ? findSop(id) : {}, T = BT();
+    const o = (v, cur) => '<option' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>';
+    openSheet('<div id="btSheet"><h3>' + (id ? 'Edit SOP' : 'New SOP') + '</h3><label class="f">Title</label><input type="text" id="sfTitle" value="' + esc(x.title || '') + '" placeholder="e.g. Advancing a show">' +
+      '<div class="row"><div style="flex:1"><label class="f">Area</label><select id="sfArea"><option value="">—</option>' + (T.areas || []).map((a) => o(a, x.area)).join('') + '</select></div>' +
+      '<div style="flex:1"><label class="f">Owner</label><select id="sfOwner"><option value="">—</option>' + (T.people || []).map((p) => o(p, x.owner)).join('') + '</select></div></div>' +
+      '<label class="f">Summary</label><textarea id="sfSum" placeholder="What this is for and when to use it">' + esc(x.summary || '') + '</textarea>' +
+      '<label class="f">Steps (one per line)</label><textarea id="sfSteps" rows="6">' + esc(x.steps || '') + '</textarea>' +
+      '<label class="f">Link to a full doc (optional)</label><input type="text" id="sfLink" value="' + esc(x.link || '') + '" placeholder="https://docs.google.com/…">' +
+      '<div class="err" id="btErr"></div><div class="row"><button class="btn ghost" data-btx="' + (id ? 'sopBack' : 'close') + '" data-id="' + esc(id || '') + '">' + (id ? 'Back' : 'Cancel') + '</button><button class="btn" data-btx="sopSave" data-id="' + esc(id || '') + '">Save</button></div></div>');
+  }
+
+  // ----- open items -----
+  async function loadOpenItems() { try { oiData = await call('tdOpenItems'); } catch (e) { if (handleAuthError(e)) return; oiData = { items: [], can: {}, error: e.message }; } if (tab === 'tasks' && taskSrc === 'band' && taskFilter === 'items') renderTasks(); }
+  const oiList = () => { if (!oiData) return []; let L = oiData.items || []; if (oiMine) L = L.filter((x) => x.mine); if (oiSrc) L = L.filter((x) => oiGroup(x) === oiSrc); return L; };
+  const dueTag = (d) => { if (!d) return ''; const td = ymd(new Date()), late = d < td; return '<span style="font-size:12px;color:' + (late ? 'var(--red)' : d <= addDaysS(td, 3) ? 'var(--amber)' : 'var(--muted)') + '">' + (late ? 'late · ' : '') + esc(dL(d)) + '</span>'; };
+  function oiRow(x) {
+    const [lbl, col] = OI_SRC[x.src] || ['', ''];
+    const t = (x.src === 'task' || x.src === 'deadline') ? findBT(x.id) : null;
+    const canTick = (x.src === 'pre' || x.src === 'post') ? oiData.can.tick : x.src === 'release' ? oiData.can.releases : (x.src === 'task' || x.src === 'deadline') ? !!(t && t.canEdit !== false) : false;
+    return '<div class="task">' + (canTick ? '<button class="tick" data-oidone="' + esc(x.id) + '" aria-label="Done"></button>' : '<span style="width:26px;flex:none"></span>') +
+      '<div class="li-main" data-oiopen="' + esc(x.id) + '" style="cursor:pointer"><div class="t" style="white-space:normal">' + esc(x.title) + '</div><div class="m"><span style="color:' + col + '">' + lbl + '</span>' + (x.sub ? '<span>' + esc(x.sub) + '</span>' : '') + (x.pri === 'High' ? '<span style="color:var(--red)">High</span>' : '') + '</div></div>' +
+      '<div class="li-right">' + dueTag(x.due) + ((x.src === 'task' || x.src === 'deadline') && x.who ? '<div class="note">' + esc(x.who) + '</div>' : '') + '</div></div>';
+  }
+  function openItemsHtml() {
+    if (!oiData) return '<div class="card"><div class="empty">Pulling together everything that needs doing…</div></div>';
+    const td = ymd(new Date()), wk = addDaysS(td, 7), L = oiList().slice().sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
+    const g = [['Late', (x) => x.due && x.due < td], ['Today', (x) => x.due === td], ['This week', (x) => x.due && x.due > td && x.due <= wk], ['Coming up', (x) => x.due && x.due > wk], ['No date', (x) => !x.due]];
+    const body = g.map(([lbl, fn]) => { const xs = L.filter(fn); return xs.length ? card(lbl, xs.length, xs.map(oiRow).join('')) : ''; }).join('');
+    return (oiData.error ? '<div class="err">' + esc(oiData.error) + '</div>' : '') + '<div class="chips"><button class="chip' + (oiMine ? ' on' : '') + '" data-oimine="1">' + (oiMine ? '✓ ' : '') + 'Mine only</button>' +
+      OI_FILTERS.map(([k, l]) => '<button class="chip' + (oiSrc === k ? ' on' : '') + '" data-oisrc="' + k + '">' + l + '</button>').join('') + '</div>' + (body || '<div class="card"><div class="empty">Nothing open. 🎉</div></div>') +
+      '<p class="note">One list for everything: tasks, deadlines found in Contacts, show checklists for the next 2 weeks, release steps, posts that need you, calendar requests and booking follow-ups. Tick the circle to finish one; tap it to open where it lives.</p>' +
+      '<button class="btn ghost small" data-oirefresh="1">Refresh</button>';
+  }
+  async function oiDone(id) {
+    const x = (oiData.items || []).find((y) => y.id === id); if (!x) return;
+    oiData.items = oiData.items.filter((y) => y !== x); renderTasks();
+    try {
+      if (x.src === 'task' || x.src === 'deadline') { await call('tdSetTaskStatus', [x.id, 'Done']); loadTasks(); }
+      else if (x.src === 'pre' || x.src === 'post') { await call('tdToggleChecklist', [x.key, x.item, true, null]); delete extras[x.key]; }
+      else if (x.src === 'release') await call('tdToggleReleaseStep', [x.rel, x.step, true, null]);
+      toast('Done ✓');
+    } catch (e) { if (handleAuthError(e)) return; toast(e.message); oiData = null; loadOpenItems(); }
+  }
+  async function oiOpen(id) {
+    const x = (oiData.items || []).find((y) => y.id === id); if (!x) return;
+    if (x.src === 'task' || x.src === 'deadline') bandTaskDetail(x.id);
+    else if (x.src === 'pre' || x.src === 'post' || x.src === 'advance') { goTab('shows'); if (!showsData) await loadShows(true); openShow(x.key, x.src === 'advance' ? 'adv' : 'check'); }
+    else if (x.src === 'approve' || x.src === 'claim') { goTab('band'); setBandView('content'); if (!contentData) contentData = await call('tdContent'); openPost(x.row); }
+    else if (x.src === 'request') goTab('cal');
+    else if (x.src === 'lead') { goTab('shows'); setShowsView('pipe'); if (!leadsData) leadsData = await call('tdLeads'); openLead(x.row); }
+    else if (x.src === 'release') { goTab('band'); setBandView('music'); toast('Releases are coming in the next app update'); }
+  }
+
+  $('taskList').addEventListener('click', (e) => {
+    if (taskSrc !== 'band') return;
+    const q = e.target.closest('[data-btq]'); if (q) { e.stopPropagation(); const t = findBT(q.dataset.btq); if (t) setBandStatus(t.id, t.status === 'Done' ? 'To do' : 'Done'); return; }
+    const r = e.target.closest('[data-bt]'); if (r) { bandTaskDetail(r.dataset.bt); return; }
+    const k = e.target.closest('[data-btk]'); if (k) { btKind = k.dataset.btk; renderTasks(); return; }
+    const w = e.target.closest('[data-btw]'); if (w) { btWho = w.dataset.btw; renderTasks(); return; }
+    const a = e.target.closest('[data-bta]'); if (a) { btArea = a.dataset.bta; renderTasks(); return; }
+    const s = e.target.closest('[data-sop]'); if (s) { sopDetail(s.dataset.sop); return; }
+    if (e.target.closest('[data-sopnew]')) { sopForm(null); return; }
+    const od = e.target.closest('[data-oidone]'); if (od) { oiDone(od.dataset.oidone); return; }
+    const oo = e.target.closest('[data-oiopen]'); if (oo) { oiOpen(oo.dataset.oiopen); return; }
+    if (e.target.closest('[data-oimine]')) { oiMine = !oiMine; renderTasks(); return; }
+    const os = e.target.closest('[data-oisrc]'); if (os) { oiSrc = os.dataset.oisrc; renderTasks(); return; }
+    if (e.target.closest('[data-oirefresh]')) { oiData = null; renderTasks(); }
+  }, true);
+  $('sheet').addEventListener('change', async (e) => {
+    const c = e.target.closest('[data-btstep]'); if (!c || !$('btSheet')) return;
+    const id = c.dataset.id, t = findBT(id);
+    try { t.checklist = await call('tdToggleCheck', [id, Number(c.dataset.btstep), c.checked]); renderTasks(); bandTaskDetail(id); }
+    catch (er) { if (handleAuthError(er)) return; c.checked = !c.checked; toast(er.message); }
+  });
+  $('sheet').addEventListener('click', async (e) => {
+    if (!$('btSheet')) return;
+    const w = e.target.closest('[data-who]');
+    if (w) { const all = [...document.querySelectorAll('#tfWho .chip')]; const on = !w.classList.contains('on'); w.classList.toggle('on', on);
+      if (on) all.forEach((i) => { if (i !== w && (w.dataset.who === 'Everyone' || i.dataset.who === 'Everyone')) i.classList.remove('on'); }); return; }
+    const r = e.target.closest('[data-bt]'); if (r) { bandTaskDetail(r.dataset.bt); return; }
+    const b = e.target.closest('[data-btx]'); if (!b) return;
+    e.preventDefault();
+    const act = b.dataset.btx, id = b.dataset.id;
+    const err = (m) => { if ($('btErr')) $('btErr').textContent = m; else toast(m); };
+    const reload = async (openId, sop) => { const d = await call('tdTasks'); tasksData.band = d; store.set(TCACHE, { who: session.name, data: tasksData }); renderTasks(); updateTaskDot(); if (sop) sopDetail(sop); else if (openId && findBT(openId)) bandTaskDetail(openId); else closeSheet(); };
+    const run = async (fn, msg, after) => { b.disabled = true; try { const r2 = await fn(); if (msg) toast(msg); await after(r2); } catch (er) { if (handleAuthError(er)) return; err(er.message); b.disabled = false; } };
+    if (act === 'close') { closeSheet(); return; }
+    if (act === 'back') { bandTaskDetail(id); return; }
+    if (act === 'edit') { bandTaskForm(id); return; }
+    if (act === 'sop') { sopDetail(id); return; }
+    if (act === 'status') return run(() => call('tdSetTaskStatus', [id, b.dataset.st]), 'Marked ' + b.dataset.st, () => reload(id));
+    if (act === 'note') { const v = $('btNote').value.trim(); if (!v) return err('Type a note first.'); return run(() => call('tdAddTaskNote', [id, v]), 'Note added', () => reload(id)); }
+    if (act === 'del') { if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; return; } return run(() => call('tdDeleteTask', [id]), 'Task deleted', () => reload(null)); }
+    if (act === 'save') {
+      const old = id ? findBT(id) : null;
+      const checklist = $('tfSteps').value.split('\n').map((x) => x.trim()).filter(Boolean).map((l) => ({ t: l, done: !!(old && old.checklist.find((c) => c.t === l && c.done)) }));
+      const p = { id: id || '', title: $('tfTitle').value.trim(), details: $('tfDetails').value.trim(), due: $('tfDue').value, assignees: [...document.querySelectorAll('#tfWho .chip.on')].map((i) => i.dataset.who),
+        priority: $('tfPri').value, area: $('tfArea').value, show: $('tfShow').value, sop: $('tfSop').value, checklist };
+      if ($('tfPost')) p.content = $('tfPost').value;
+      if (!p.assignees.length) p.assignees = old ? old.assignees : ['Everyone'];
+      if (!p.title) return err('Give the task a name.');
+      return run(() => call('tdSaveTask', [p]), id ? 'Task saved' : 'Task added', (nid) => reload(nid || id));
+    }
+    if (act === 'sopEdit') { sopForm(id); return; }
+    if (act === 'sopBack') { sopDetail(id); return; }
+    if (act === 'sopDel') { if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; return; } return run(() => call('tdDeleteSop', [id]), 'SOP deleted', () => reload(null)); }
+    if (act === 'sopSave') {
+      const p = { id: id || '', title: $('sfTitle').value.trim(), area: $('sfArea').value, owner: $('sfOwner').value, summary: $('sfSum').value.trim(), steps: $('sfSteps').value.trim(), link: $('sfLink').value.trim() };
+      if (!p.title) return err('Give it a title.');
+      return run(() => call('tdSaveSop', [p]), 'SOP saved', (nid) => reload(null, nid || id));
+    }
+  });
+
+  // ----- band report (Band tab → Report) -----
+  let rp = { preset: 'month', from: '', to: '', data: null, loading: false, failed: '' };
+  const RP_PRESETS = [['month', 'This month'], ['lastmonth', 'Last month'], ['quarter', 'This quarter'], ['year', 'This year'], ['last12', 'Last 12 months'], ['custom', 'Custom']];
+  function rpRange(p) {
+    const t = ymd(new Date()), y = +t.slice(0, 4), m = +t.slice(5, 7), pad = (n) => String(n).padStart(2, '0'), last = (yy, mm) => new Date(yy, mm, 0).getDate();
+    if (p === 'month') return [t.slice(0, 8) + '01', t.slice(0, 8) + pad(last(y, m))];
+    if (p === 'lastmonth') { const yy = m === 1 ? y - 1 : y, mm = m === 1 ? 12 : m - 1; return [yy + '-' + pad(mm) + '-01', yy + '-' + pad(mm) + '-' + pad(last(yy, mm))]; }
+    if (p === 'quarter') { const q = Math.floor((m - 1) / 3) * 3 + 1; return [y + '-' + pad(q) + '-01', y + '-' + pad(q + 2) + '-' + pad(last(y, q + 2))]; }
+    if (p === 'year') return [y + '-01-01', y + '-12-31'];
+    if (p === 'last12') return [addDaysS(t, -365), t];
+    return [rp.from || t.slice(0, 8) + '01', rp.to || t];
+  }
+  async function runReport() {
+    const [f, t] = rpRange(rp.preset); Object.assign(rp, { from: f, to: t, data: null, failed: '', loading: true }); renderReport();
+    try { rp.data = await call('tdReport', [f, t]); } catch (e) { if (handleAuthError(e)) return; rp.failed = e.message; }
+    rp.loading = false; if (bandView === 'report') renderReport();
+  }
+  const rpNum = (n) => Number(n || 0).toLocaleString('en-US');
+  const rpChange = (n) => n == null ? '' : (n > 0 ? '+' : n < 0 ? '−' : '±') + rpNum(Math.abs(n));
+  const rpLong = (d) => d ? toDate(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '';
+  function renderReport() {
+    let h = '<div class="chips">' + RP_PRESETS.map(([k, l]) => '<button class="chip' + (rp.preset === k ? ' on' : '') + '" data-rp="' + k + '">' + l + '</button>').join('') + '</div>';
+    if (rp.preset === 'custom') h += '<div class="row"><div style="flex:1"><label class="f">From</label><input type="date" id="rpFrom" value="' + esc(rp.from) + '"></div><div style="flex:1"><label class="f">To</label><input type="date" id="rpTo" value="' + esc(rp.to) + '"></div></div><button class="btn small" data-rprun="1">Run report</button>';
+    if (!rp.data && !rp.loading && !rp.failed && rp.preset !== 'custom') { $('bandList').innerHTML = h; runReport(); return; }
+    if (rp.loading) { $('bandList').innerHTML = h + '<div class="card"><div class="empty">Building the report… this pulls from every band sheet, so give it a few seconds.</div></div>'; return; }
+    const R = rp.data;
+    if (!R) { $('bandList').innerHTML = h + (rp.failed ? '<div class="card"><div class="err">Couldn’t build the report: ' + esc(rp.failed) + '</div><button class="btn ghost small" data-rprun="1">Try again</button></div>' : ''); return; }
+    const sh = R.shows, rc = sh ? sh.recon : null, mo = R.money, gr = R.growth, ct = R.content, tk = R.tasks, bk = R.booking, st = R.setlists, mc = R.merch;
+    const kpi = (l, v, sub, cls) => '<div class="card" style="margin:0"><div class="note">' + esc(l) + '</div><div class="stat"><div class="v ' + (cls || '') + '">' + esc(v) + '</div></div><div class="note">' + esc(sub || '') + '</div></div>';
+    const bars = (xs, key, fmt) => { const mx = Math.max(1, ...xs.map((x) => x[key])); return '<div class="card">' + xs.map((x) => '<div style="margin:6px 0"><div class="row" style="font-size:14px"><span style="flex:1">' + esc(x.name || x.title || x.city) + '</span><b>' + esc(fmt ? fmt(x[key]) : x[key]) + '</b></div><div style="height:6px;background:#2a2a30;border-radius:3px"><i style="display:block;height:6px;border-radius:3px;background:var(--red);width:' + Math.round(x[key] / mx * 100) + '%"></i></div></div>').join('') + '</div>'; };
+    const kvc = (rows) => '<div class="card"><div class="kv">' + rows.map((r) => '<div class="k">' + esc(r[0]) + '</div><div class="v" style="text-align:right;font-weight:700">' + esc(r[1]) + '</div>').join('') + '</div></div>';
+    h += '<div class="card"><div class="t" style="font-weight:700">Twisted Dragon report</div><div class="note">' + esc(rpLong(R.from)) + ' to ' + esc(rpLong(R.to)) + '</div></div>';
+    h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0">' +
+      (sh ? kpi('Shows played', sh.played, sh.booked ? sh.booked + ' more booked in this stretch' : '') : '') +
+      (rc ? kpi('People at shows', rpNum(rc.attendance), rc.count ? 'avg ' + rc.avgAttendance + ' across ' + rc.count + ' reconciled' : 'no reconciled shows') : '') +
+      (mo ? kpi('Band fund', money(mo.net), money(mo.income) + ' in · ' + money(mo.expenses) + ' out', mo.net >= 0 ? 'pos' : 'neg') : '') +
+      (rc ? kpi('Show + merch net', money(rc.totalNet), money(rc.merchNet) + ' merch · ' + money2(rc.perHead) + '/head', rc.totalNet >= 0 ? 'pos' : 'neg') : '') +
+      (gr && gr.listeners ? kpi('Monthly listeners', rpNum(gr.listeners.end), gr.listeners.change != null ? rpChange(gr.listeners.change) + ' since ' + dL(gr.listeners.startDate) : 'as of ' + dL(gr.listeners.endDate)) : '') +
+      (gr && gr.followers ? kpi('Followers', rpNum(gr.followers.end), gr.followers.change != null ? rpChange(gr.followers.change) + ' since ' + dL(gr.followers.startDate) : 'as of ' + dL(gr.followers.endDate)) : '') +
+      (ct ? kpi('Posts', ct.posted + ' posted', ct.planned + ' planned' + (ct.missed ? ' · ' + ct.missed + ' missed' : '')) : '') +
+      (tk ? kpi('Tasks done', tk.done, tk.open + ' open now' + (tk.overdue ? ' · ' + tk.overdue + ' overdue' : '')) : '') + '</div>';
+    if (rc && rc.rows.length) h += card('Shows', rc.rows.length, rc.rows.map((r) => '<div class="task"><div class="li-main"><div class="t">' + esc(r.name) + '</div><div class="m"><span>' + esc(dL(r.date)) + '</span><span>' + r.attendance + ' people</span><span>' + esc(money(r.gross)) + ' gross</span><span>' + esc(money(r.expenses)) + ' costs</span><span>' + esc(money(r.merchNet)) + ' merch</span></div></div><div class="li-right ' + (r.totalNet >= 0 ? 'pos' : 'neg') + '">' + esc(money(r.totalNet)) + '</div></div>').join('')) +
+      kvc([['Gross (tickets + door)', money2(rc.gross)], ['Show expenses', money2(rc.expenses)], ['Show net', money2(rc.showNet)], ['Merch gross → net', money2(rc.merchGross) + ' → ' + money2(rc.merchNet)], ['Total net', money2(rc.totalNet)]]);
+    const unrec = sh ? sh.list.length - (rc ? rc.rows.length : 0) : 0;
+    if (unrec > 0) h += '<p class="note">' + unrec + ' played show' + (unrec === 1 ? '' : 's') + ' in this stretch ' + (unrec === 1 ? 'has' : 'have') + ' no reconciliation yet, so ' + (unrec === 1 ? 'its' : 'their') + ' money isn’t counted above.</p>';
+    if (sh && sh.upcoming.length) h += card('Booked, still to play', sh.upcoming.length, sh.upcoming.map((s) => '<div class="task"><div class="li-main"><div class="t">' + esc(s.venue || 'TBA') + '</div><div class="m"><span>' + esc(dL(s.date)) + '</span>' + (s.city ? '<span>' + esc(s.city) + '</span>' : '') + (s.status ? '<span>' + esc(s.status) + '</span>' : '') + '</div></div></div>').join(''));
+    if (sh && sh.cities.length > 1) h += '<div class="group-h">Where we played</div>' + bars(sh.cities, 'n');
+    if (mo && mo.count) { if (mo.incomeCats.length) h += '<div class="group-h">Money in</div>' + bars(mo.incomeCats, 'total', money2); if (mo.expenseCats.length) h += '<div class="group-h">Money out</div>' + bars(mo.expenseCats, 'total', money2); }
+    else if (mo) h += '<div class="card"><h2>Band fund</h2><div class="empty">No Twisted Dragon rows in the Ledger for these dates.</div></div>';
+    if (bk) h += '<div class="group-h">Booking</div>' + kvc([['Leads pitched for the first time', bk.pitched], ['Leads contacted', bk.contacted], ['Follow-ups due right now', bk.followUpsDue], ['Leads in the pipeline', bk.total]]) + (bk.stages && bk.stages.length ? bars(bk.stages, 'n') : '');
+    if (ct && ct.posts.length) h += card('What we posted', ct.posts.length, ct.posts.map((p) => '<div class="task"><div class="li-main"><div class="t">' + esc(p.idea) + '</div><div class="m"><span>' + esc(dL(p.date)) + '</span>' + (p.platforms ? '<span>' + esc(p.platforms) + '</span>' : '') + (p.results ? '<span>' + esc(p.results) + '</span>' : '') + (p.link && /^https?:/.test(p.link) ? '<a style="color:var(--blue)" href="' + esc(p.link) + '" target="_blank" rel="noopener">Open</a>' : '') + '</div></div></div>').join('')) + (ct.pillars && ct.pillars.length > 1 ? bars(ct.pillars, 'n') : '');
+    if (tk && tk.byPerson && tk.byPerson.length) h += '<div class="group-h">Tasks finished</div>' + bars(tk.byPerson, 'n');
+    if (st && st.count) h += '<div class="group-h">Songs played live</div><p class="note">From ' + st.count + ' setlist' + (st.count === 1 ? '' : 's') + ' dated in this stretch.</p>' + bars(st.songs.slice(0, 15), 'n');
+    if (mc) h += '<div class="group-h">Merch on hand now</div>' + kvc([['Units', rpNum(mc.units)], ['Retail value', money(mc.retail)]]) + (mc.low.length ? '<p class="note">Running low: ' + mc.low.map(esc).join(', ') + '</p>' : '');
+    if ((R.errors || []).length) h += '<p class="note" style="color:var(--amber)">Some parts couldn’t load: ' + R.errors.map(esc).join('; ') + '</p>';
+    h += '<button class="btn" data-rpcopy="1" style="margin-top:10px">Copy summary for the group chat</button><p class="note">Built ' + esc(R.built) + '. Money comes from the Ledger and Show Reconciliations; growth from Growth Snapshot.</p>';
+    $('bandList').innerHTML = h;
+  }
+  function reportText() {
+    const R = rp.data, sh = R.shows, rc = sh && sh.recon, mo = R.money, gr = R.growth, ct = R.content, tk = R.tasks, bk = R.booking, st = R.setlists;
+    const L = ['Twisted Dragon: ' + rpLong(R.from) + ' to ' + rpLong(R.to), ''];
+    if (sh) L.push('Shows: ' + sh.played + ' played' + (sh.booked ? ', ' + sh.booked + ' more booked' : ''));
+    if (rc && rc.count) L.push('People: ' + rpNum(rc.attendance) + ' (avg ' + rc.avgAttendance + ')', 'Show + merch net: ' + money(rc.totalNet) + ' (merch ' + money(rc.merchNet) + ', ' + money2(rc.perHead) + ' per head)');
+    if (mo) L.push('Band fund: ' + money(mo.income) + ' in, ' + money(mo.expenses) + ' out, net ' + money(mo.net));
+    if (gr && gr.listeners) L.push('Monthly listeners: ' + rpNum(gr.listeners.end) + (gr.listeners.change != null ? ' (' + rpChange(gr.listeners.change) + ')' : ''));
+    if (gr && gr.followers) L.push('Followers: ' + rpNum(gr.followers.end) + (gr.followers.change != null ? ' (' + rpChange(gr.followers.change) + ')' : ''));
+    if (ct) L.push('Posts: ' + ct.posted + ' posted of ' + ct.planned + ' planned');
+    if (bk) L.push('Booking: ' + bk.pitched + ' new pitches, ' + bk.followUpsDue + ' follow-ups due');
+    if (tk) L.push('Tasks: ' + tk.done + ' done, ' + tk.open + ' open' + (tk.overdue ? ' (' + tk.overdue + ' overdue)' : ''));
+    if (st && st.songs.length) L.push('Most played: ' + st.songs.slice(0, 3).map((x) => x.title).join(', '));
+    if (sh && sh.upcoming.length) { L.push('', 'Coming up:'); sh.upcoming.slice(0, 6).forEach((s) => L.push('- ' + dL(s.date) + ' ' + (s.venue || 'TBA') + (s.city ? ', ' + s.city : ''))); }
+    return L.join('\n');
+  }
+  $('bandList').addEventListener('click', async (e) => {
+    if (bandView !== 'report') return;
+    const p = e.target.closest('[data-rp]'); if (p) { rp.preset = p.dataset.rp; if (rp.preset !== 'custom') runReport(); else renderReport(); return; }
+    if (e.target.closest('[data-rprun]')) { if (rp.preset === 'custom') { rp.from = $('rpFrom').value; rp.to = $('rpTo').value; if (!rp.from || !rp.to) { toast('Pick both dates'); return; } } runReport(); return; }
+    if (e.target.closest('[data-rpcopy]')) { const txt = reportText(); try { await navigator.clipboard.writeText(txt); toast('Summary copied'); } catch (er) { openSheet('<h3>Summary</h3><textarea style="min-height:240px">' + esc(txt) + '</textarea><button class="btn ghost" onclick="this.closest(\'.sheet-bg\').hidden=true">Close</button>'); } }
+  });
+
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
   // Band list: tdTasks -> {tasks:[]}, fields id, title, details, assignee, assignees[], due, status, priority, area, canEdit, mine
@@ -2512,7 +2828,7 @@
   let taskFilter = 'open';       // open | mine | done | <division>
   let busy = new Set();
 
-  const canAdd = () => taskSrc === 'llc' ? isAdmin() : true;
+  const canAdd = () => taskSrc === 'llc' ? isAdmin() : (isAdmin() || !!(tasksData && tasksData.band && tasksData.band.canCreate));
 
   async function loadTasks() {
     $('tasksErr').textContent = '';
@@ -2564,7 +2880,8 @@
       const ib = (tasksData && tasksData.inbox) || [];
       chips = [['open', 'All open'], ['mine', 'Mine'], ['overdue', 'Overdue']].concat(divs.map((d) => [d, d])).concat([['done', 'Completed'], ['inbox', 'Inbox' + (ib.length ? ' (' + ib.length + ')' : '')]]);
     } else {
-      chips = [['open', 'All open'], ['mine', 'Mine'], ['done', 'Done']];
+      const T = BT(), mine = T.tasks.filter((t) => t.mine && t.status !== 'Done').length, open = T.tasks.filter((t) => t.status !== 'Done').length;
+      chips = [['items', 'Open items' + (oiData ? ' (' + oiList().length + ')' : '')], ['mine', 'My tasks (' + mine + ')'], ['open', 'All tasks (' + open + ')'], ['done', 'Done'], ['sops', 'SOPs']];
     }
     if (!chips.some((c) => c[0] === taskFilter)) taskFilter = 'open';
     $('taskChips').innerHTML = chips.map(([k, l]) => '<button class="chip' + (k === taskFilter ? ' on' : '') + '" data-f="' + esc(k) + '">' + esc(l) + '</button>').join('');
@@ -2610,6 +2927,7 @@
       }
     } else {
       if (!tasksData || !tasksData.band) { $('taskList').innerHTML = '<div class="empty">Couldn’t load the band task list.</div>'; return; }
+      $('taskList').innerHTML = renderBandTasks(); return;
       let list = bandAll().slice();
       if (taskFilter === 'done') list = list.filter((t) => t.status === 'Done');
       else {
@@ -2786,11 +3104,11 @@
   $('taskChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; taskFilter = c.dataset.f; renderTasks(); });
   $('taskSource').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    taskSrc = b.dataset.src; taskFilter = 'open';
+    taskSrc = b.dataset.src; taskFilter = taskSrc === 'band' ? 'mine' : 'open';
     $('taskSource').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
     renderTasks();
   });
-  $('addTask').onclick = openAddTask;
+  $('addTask').onclick = () => (taskSrc === 'band' ? bandTaskForm(null) : openAddTask());
   $('sheetBg').addEventListener('click', (e) => { if (e.target === $('sheetBg')) closeSheet(); });
 
   // ---------- install tip ----------
