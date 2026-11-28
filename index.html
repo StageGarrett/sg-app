@@ -164,9 +164,12 @@
   .av-off{opacity:.45}
   .card h2 .btn.small{text-transform:none;letter-spacing:0;padding:4px 10px;font-size:13px}
   .li-right .btn.small{padding:6px 10px}
+  /* slim loading bar */
+  #loadBar{position:fixed;top:env(safe-area-inset-top,0px);left:0;height:3px;width:0;background:var(--red);box-shadow:0 0 8px rgba(229,72,61,.7);z-index:9999;opacity:0;pointer-events:none;transition:width .22s ease-out,opacity .3s ease}
 </style>
 </head>
 <body>
+<div id="loadBar" aria-hidden="true"></div>
 <div class="wrap">
   <header>
     <div class="brand"><img src="icons/icon-192.png" alt=""><span>Stage Garrett</span></div>
@@ -356,12 +359,31 @@
   const isAdmin = () => session && session.role === 'admin';
 
   // ---------- API ----------
+  // Slim progress bar: shows while any server request is running (every load, save and action goes through api()).
+  const LB = { n: 0, w: 0, t: null, hide: null };
+  function lbStart() {
+    const el = document.getElementById('loadBar'); if (!el) return;
+    LB.n++; if (LB.n > 1) return;
+    clearTimeout(LB.hide); el.style.transition = 'none'; LB.w = 0; el.style.width = '0%'; el.style.opacity = '1';
+    void el.offsetWidth; el.style.transition = '';
+    LB.w = 12; el.style.width = LB.w + '%';
+    clearInterval(LB.t); LB.t = setInterval(() => { LB.w += (90 - LB.w) * 0.08; el.style.width = LB.w.toFixed(1) + '%'; }, 220);
+  }
+  function lbDone() {
+    const el = document.getElementById('loadBar'); if (!el) return;
+    LB.n = Math.max(0, LB.n - 1); if (LB.n) return;
+    clearInterval(LB.t); el.style.width = '100%';
+    LB.hide = setTimeout(() => { el.style.opacity = '0'; }, 220);
+  }
   async function api(body) {
-    const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) });
-    if (!res.ok) throw new Error('Server error (' + res.status + ')');
-    const out = await res.json();
-    if (!out.ok) throw new Error(out.error || 'Request failed');
-    return out;
+    lbStart();
+    try {
+      const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error('Server error (' + res.status + ')');
+      const out = await res.json();
+      if (!out.ok) throw new Error(out.error || 'Request failed');
+      return out;
+    } finally { lbDone(); }
   }
   const call = (fn, args) => api({ key: session.key, fn, args: args || [] }).then((o) => o.data);
   const batch = (calls) => api({ key: session.key, calls }).then((o) => o.results);
