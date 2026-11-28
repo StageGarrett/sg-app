@@ -166,9 +166,40 @@
   .li-right .btn.small{padding:6px 10px}
   /* slim loading bar */
   #loadBar{position:fixed;top:env(safe-area-inset-top,0px);left:0;height:3px;width:0;background:var(--red);box-shadow:0 0 8px rgba(229,72,61,.7);z-index:9999;opacity:0;pointer-events:none;transition:width .22s ease-out,opacity .3s ease}
+  /* band calendar month grid (8h) */
+  .cgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+  .cgrid .dow{font-size:11px;color:var(--muted);text-align:center;padding:2px 0}
+  .cgrid .cd{min-height:46px;border-radius:10px;background:var(--card);border:1px solid var(--line);padding:4px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}
+  .cgrid .cd .n{font-size:13px;font-variant-numeric:tabular-nums}
+  .cgrid .cd.out{opacity:.35}.cgrid .cd.today{border-color:var(--text)}.cgrid .cd.sel{background:#2a1314;border-color:var(--red)}.cgrid .cd.bk{box-shadow:inset 0 -3px 0 #6b2a30}
+  .cgrid .dots{display:flex;gap:2px;flex-wrap:wrap;justify-content:center}
+  .cdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--blue);vertical-align:middle}
+  .cdot.ev{background:var(--blue)}.cdot.ld{background:var(--amber)}.cdot.bo{background:var(--red)}
+  /* money overview (8h) */
+  .ogrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
+  .okpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+  .okpi.tap{cursor:pointer}.okpi .l{font-size:12px;color:var(--muted)}.okpi .v{font-size:20px;font-weight:700;margin:2px 0;font-variant-numeric:tabular-nums}.okpi .s{font-size:12px;color:var(--muted)}
+  .ochart{display:flex;gap:8px;align-items:flex-end;height:140px}
+  .ob{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;cursor:pointer;border-radius:8px;padding:2px}
+  .ob.sel{background:#1f1f24}.obs{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:3px}
+  .obs i{display:block;width:40%;max-width:16px;border-radius:4px 4px 0 0;min-height:2px}.obs i.in{background:var(--green)}.obs i.out{background:var(--red)}
+  .obl{font-size:11px;color:var(--muted)}
+  .otbl{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+  .otbl th{text-align:right;color:var(--muted);font-weight:600;font-size:12px;padding:4px 2px}.otbl th:first-child,.otbl td:first-child{text-align:left}
+  .otbl td{text-align:right;padding:8px 2px;border-top:1px solid var(--line)}.otbl tr[data-ovdiv]{cursor:pointer}.otbl tr.tot td{font-weight:700}
+  #moneySeg button,#bandSeg button{font-size:14px;padding-left:3px;padding-right:3px}
+  /* setlist stage view (8h) */
+  #stage{position:fixed;inset:0;z-index:9000;background:#000;color:#fff;overflow:auto;padding:calc(20px + env(safe-area-inset-top,0px)) 22px 60px}
+  #stage[hidden]{display:none}
+  #stage .stg-h{color:#888;font-size:14px;margin-bottom:6px}
+  #stage .sl{font-size:30px;font-weight:800;line-height:1.25;padding:10px 0;border-bottom:1px solid #222;display:flex;gap:14px;align-items:baseline}
+  #stage .sl i{font-style:normal;color:#666;font-size:20px;width:34px;flex:none;text-align:right}
+  #stage .sl small{display:block;font-size:15px;font-weight:500;color:#999;margin-top:2px}
+  #stage .ex{color:#f0b429}
 </style>
 </head>
 <body>
+<div id="stage" hidden></div>
 <div id="loadBar" aria-hidden="true"></div>
 <div class="wrap">
   <header>
@@ -213,10 +244,15 @@
   <section id="gigs" hidden>
     <div class="hi" id="gigsTitle">Gigs</div>
     <div class="seg" id="moneySeg">
+      <button data-v="ovw">Overview</button>
       <button data-v="gigs" class="on">Gigs</button>
       <button data-v="inv">Invoices</button>
       <button data-v="led">Ledger</button>
       <button data-v="tax">Tax</button>
+    </div>
+    <div id="ovwView" hidden>
+      <div id="ovwErr" class="err"></div>
+      <div id="ovwBody"></div>
     </div>
     <div id="taxView" hidden>
       <div id="taxErr" class="err"></div>
@@ -225,6 +261,7 @@
     <div id="ledView" hidden>
       <div id="ledSummary"></div>
       <div class="chips" id="ledChips"></div>
+      <div id="ledFilters"></div>
       <div id="ledErr" class="err"></div>
       <div id="ledList"></div>
     </div>
@@ -273,6 +310,7 @@
     <div class="seg" id="bandSeg">
       <button data-v="music" class="on">Music</button>
       <button data-v="merch">Merch</button>
+      <button data-v="money">Money</button>
       <button data-v="content">Content</button>
       <button data-v="report">Report</button>
       <button data-v="info" id="bandInfoBtn">Info</button>
@@ -437,7 +475,7 @@
     $('bandAdminBtn').hidden = !isAdmin();
     $('addShow').hidden = !(signed && tab === 'shows' && showsView === 'shows' && canShow('shows_edit'));
     $('addTask').hidden = !(signed && tab === 'tasks' && canAdd());
-    $('addGig').hidden = !(signed && tab === 'gigs' && isAdmin());
+    $('addGig').hidden = !(signed && tab === 'gigs' && isAdmin() && moneyView !== 'ovw');
     $('gigsTabBtn').hidden = !(signed && isAdmin());
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
@@ -623,7 +661,7 @@
 
   function renderGigs() {
     const gigs = (gigsData && gigsData.gigs) || [];
-    $('addGig').hidden = tab !== 'gigs';
+    $('addGig').hidden = tab !== 'gigs' || moneyView === 'ovw';
     // owed summary by client
     const owed = gigs.filter(isOwed);
     const total = owed.reduce((s, g) => s + (Number(g.owed) || 0), 0);
@@ -679,7 +717,8 @@
     const d = gigDate(g);
     const pays = (g.payments || []).map((p) => esc([p.date, p.amount != null ? money(p.amount) : '', p.method].filter(Boolean).join(' · '))).filter(Boolean);
     let h = '<h3>' + esc(g.title || 'Gig') + '</h3>' +
-      '<div class="sub">' + esc([d ? dayLabel(d) : g.date, [t12(g.start), t12(g.end)].filter(Boolean).join('–'), g.location].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="sub">' + esc([d ? dayLabel(d) : g.date, [t12(g.start), t12(g.end)].filter(Boolean).join('–')].filter(Boolean).join(' · ')) + '</div>' +
+      (g.location ? '<div style="margin-top:4px;font-size:14px"><a style="color:var(--blue)" href="https://maps.google.com/?q=' + encodeURIComponent(g.location) + '" target="_blank" rel="noopener">' + esc(g.location) + '</a></div>' : '') +
       '<div class="stats" style="margin:12px 0">' + stat(g.pay ? money(g.pay) : '—', 'Pay', '') + stat(g.status || '—', 'Status', g.status === 'Paid' ? 'pos' : (isOwed(g) ? 'warn' : '')) +
       stat(isOwed(g) ? money(g.owed) : '$0', 'Owed', isOwed(g) ? 'warn' : '') + '</div>' +
       (g.invoice ? '<div class="note">Invoice ' + esc(g.invoice) + '</div>' : '') +
@@ -809,8 +848,10 @@
   function setMoneyView(v) {
     moneyView = v;
     $('moneySeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv'; $('ledView').hidden = v !== 'led'; $('taxView').hidden = v !== 'tax';
-    $('gigsTitle').textContent = v === 'inv' ? 'Invoices' : v === 'led' ? 'Ledger' : v === 'tax' ? 'Tax Center' : 'Gigs';
+    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv'; $('ledView').hidden = v !== 'led'; $('taxView').hidden = v !== 'tax'; $('ovwView').hidden = v !== 'ovw';
+    $('gigsTitle').textContent = v === 'inv' ? 'Invoices' : v === 'led' ? 'Ledger' : v === 'tax' ? 'Tax Center' : v === 'ovw' ? 'Money' : 'Gigs';
+    $('addGig').hidden = v === 'ovw' || tab !== 'gigs';
+    if (v === 'ovw') loadOverview();
     if (v === 'tax') loadTax();
     if (v === 'inv') loadInvoices();
     if (v === 'led') loadLedger();
@@ -951,6 +992,7 @@
   // resolveFlag(row, note)
   let ledData = null;
   let ledFilter = 'flags';
+  let ledF = { q: '', month: '', division: '', type: '' };   // old Ledger filters (search, month, division, type)
 
   async function loadLedger() {
     $('ledErr').textContent = '';
@@ -979,21 +1021,43 @@
     const chips = [['flags', 'Needs review' + (flags.length ? ' (' + flags.length + ')' : '')], ['recent', 'Recent'], ['income', 'Income'], ['expense', 'Expenses']];
     $('ledChips').innerHTML = chips.map(([k, l]) => '<button class="chip' + (k === ledFilter ? ' on' : '') + '" data-f="' + k + '">' + esc(l) + '</button>').join('');
     const byDate = (a, b) => (toDate(b.date) || 0) - (toDate(a.date) || 0) || b.row - a.row;
+    const lmonths = [...new Set(rows.map((x) => String(x.date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+    const lopt = (v, cur, l) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(l || v) + '</option>';
+    const filtered = !!(ledF.q || ledF.month || ledF.division || ledF.type);
+    if (!$('ledQ')) $('ledFilters').innerHTML = '<input type="text" id="ledQ" placeholder="Search description, vendor, category…" autocomplete="off" style="margin:4px 0 6px">' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap"><select id="ledM" style="flex:1;min-width:110px;margin:0"></select><select id="ledD" style="flex:1;min-width:110px;margin:0"></select><select id="ledT" style="flex:1;min-width:100px;margin:0"></select></div>';
+    if (document.activeElement !== $('ledQ')) $('ledQ').value = ledF.q;
+    $('ledM').innerHTML = '<option value="">All months</option>' + lmonths.map((m) => lopt(m, ledF.month, ymLabelM(m))).join('');
+    $('ledD').innerHTML = '<option value="">All divisions</option>' + (ledData.divisions || []).map((d) => lopt(d, ledF.division)).join('');
+    $('ledT').innerHTML = '<option value="">All types</option>' + (ledData.types || []).map((d) => lopt(d, ledF.type)).join('');
+    if (filtered) {
+      const q = ledF.q.trim().toLowerCase();
+      const fr = rows.filter((x) => (!ledF.month || String(x.date).startsWith(ledF.month)) && (!ledF.division || x.division === ledF.division) && (!ledF.type || x.type === ledF.type) &&
+        (ledFilter !== 'flags' || x.flagOpen) && (!q || [x.description, x.vendor, x.category, x.method].join(' ').toLowerCase().includes(q))).sort(byDate);
+      let fi = 0, fe = 0; fr.forEach((x) => { if (x.type === 'Income') fi += x.amount; else if (x.type === 'Contra-income') fi -= x.amount; else if (x.type === 'Expense') fe += x.amount; });
+      $('ledList').innerHTML = '<div class="card"><div class="row note"><span>' + fr.length + ' entr' + (fr.length === 1 ? 'y' : 'ies') + (ledFilter === 'flags' ? ' · flagged only' : '') + '</span><span style="margin-left:auto" class="pos">' + money(fi) + ' in</span><span>' + money(fe) + ' out</span></div>' +
+        '<button class="btn ghost small" data-ledclear="1" style="margin-top:8px">Clear filters</button></div>' +
+        card('Matches', Math.min(200, fr.length), fr.length ? fr.slice(0, 200).map(ledRowHtml).join('') + (fr.length > 200 ? '<div class="empty">Showing 200 of ' + fr.length + '. Narrow the filters to see more.</div>' : '') : '<div class="empty">No entries match.</div>');
+      return;
+    }
     let list;
     if (ledFilter === 'flags') list = flags.slice().sort(byDate);
     else if (ledFilter === 'income') list = rows.filter((r) => /income/i.test(r.type)).sort(byDate).slice(0, 40);
     else if (ledFilter === 'expense') list = rows.filter((r) => /expense/i.test(r.type)).sort(byDate).slice(0, 40);
     else list = rows.slice().sort(byDate).slice(0, 40);
-    $('ledList').innerHTML = card(chips.find((c) => c[0] === ledFilter)[1].replace(/ \(\d+\)$/, ''), list.length, list.length ? list.map((r) => {
-      const isInc = /income/i.test(r.type);
-      return '<div class="task" data-row="' + r.row + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(r.description || r.category || 'Transaction') + '</div>' +
-        '<div class="m">' + (r.flagOpen ? '<span class="badge over">Flag</span>' : '') + '<span>' + esc(dayLabel(toDate(r.date)) || r.date) + '</span><span>' + esc(r.division || '') + '</span>' +
-        (r.vendor ? '<span>' + esc(r.vendor) + '</span>' : '') + '</div>' + (r.flagOpen ? '<div class="m" style="margin-top:4px">' + esc(String(r.flag).slice(0, 120)) + '</div>' : '') + '</div>' +
-        '<div class="li-right ' + (isInc ? 'pos' : '') + '">' + (isInc ? '+' : '−') + money(Math.abs(r.amount)) + '</div></div>';
-    }).join('') : '<div class="empty">' + (ledFilter === 'flags' ? 'Nothing needs review. 🎉' : 'Nothing here.') + '</div>');
+    $('ledList').innerHTML = card(chips.find((c) => c[0] === ledFilter)[1].replace(/ \(\d+\)$/, ''), list.length, list.length ? list.map(ledRowHtml).join('') : '<div class="empty">' + (ledFilter === 'flags' ? 'Nothing needs review. 🎉' : 'Nothing here.') + '</div>');
   }
-  $('ledChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; ledFilter = c.dataset.f; renderLedger(); });
-  $('ledList').addEventListener('click', (e) => { const r = e.target.closest('[data-row]'); if (r) openLedgerRow(Number(r.dataset.row)); });
+  function ledRowHtml(r) {
+    const isInc = /income/i.test(r.type) && !/contra/i.test(r.type), eq = /equity/i.test(r.type);
+    return '<div class="task" data-row="' + r.row + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(r.description || r.category || 'Transaction') + '</div>' +
+      '<div class="m">' + (r.flagOpen ? '<span class="badge over">Flag</span>' : '') + '<span>' + esc(dayLabel(toDate(r.date)) || r.date) + '</span><span>' + esc(r.division || '') + '</span>' +
+      (r.vendor ? '<span>' + esc(r.vendor) + '</span>' : '') + '</div>' + (r.flagOpen ? '<div class="m" style="margin-top:4px">' + esc(String(r.flag).slice(0, 120)) + '</div>' : '') + '</div>' +
+      '<div class="li-right ' + (isInc ? 'pos' : '') + '">' + (isInc ? '+' : eq ? '' : '−') + money(Math.abs(r.amount)) + '</div></div>';
+  }
+  $('ledChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; ledFilter = (ledFilter === c.dataset.f && c.dataset.f === 'flags' && (ledF.q || ledF.month || ledF.division || ledF.type)) ? 'recent' : c.dataset.f; renderLedger(); });
+  $('ledFilters').addEventListener('input', (e) => { if (e.target.id === 'ledQ') { ledF.q = e.target.value; renderLedger(); } });
+  $('ledFilters').addEventListener('change', (e) => { const k = { ledM: 'month', ledD: 'division', ledT: 'type' }[e.target.id]; if (k) { ledF[k] = e.target.value; renderLedger(); } });
+  $('ledList').addEventListener('click', (e) => { if (e.target.closest('[data-ledclear]')) { ledF = { q: '', month: '', division: '', type: '' }; renderLedger(); return; } const r = e.target.closest('[data-row]'); if (r) openLedgerRow(Number(r.dataset.row)); });
 
   function openLedgerRow(rowNum) {
     const r = ((ledData && ledData.rows) || []).find((x) => x.row === rowNum); if (!r) return;
@@ -1196,54 +1260,136 @@
   const canDo = (perm) => isAdmin() || !!(calData && calData.can && calData.can[perm]);
   const canEditCal = () => canDo('cal_direct') || canDo('cal_request');
 
+  // Views like the old band app: Month (grid + day) | Upcoming | Blackouts | Requests  (phase 8h)
+  let calView = 'month', calMonth = null, calDay = null;
+  let calLeads = store.get('sg_app_cal_leads') === true;
+  const cds = (d) => ymd(d);
+  const cTodayS = () => ymd(new Date());
+  const cAddDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return ymd(d); };
+  const cLabel = (s) => { const d = toDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
+  const cLong = (s) => { const d = toDate(s); return d ? d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : ''; };
+  const cEnd = (e) => e.endDate || e.date;
+  const cC = () => (calData && calData.cal) || {};
+  const cEvents = () => (cC().events || []).map((e) => Object.assign({ type: 'event' }, e, { type: e.type === 'lead' ? 'lead' : 'event' }));
+  const cLeadsList = () => (cC().leads || []).map((e) => Object.assign({}, e, { type: 'lead' }));
+  const cItems = () => cEvents().concat(calLeads ? cLeadsList() : []);
+  const cOuts = (d) => (cC().blackouts || []).filter((b) => b.start <= d && (b.end || b.start) >= d);
+  const cPending = () => (cC().requests || []).filter((r) => !r.status || r.status === 'Pending');
+  const cOn = (d) => cItems().filter((e) => e.date <= d && cEnd(e) >= d).sort((a, b) => (a.allDay === b.allDay ? String(a.start24 || '').localeCompare(String(b.start24 || '')) : a.allDay ? -1 : 1));
+  const cFind = (id, type) => (type === 'lead' ? cLeadsList() : cEvents()).find((e) => String(e.id) === String(id));
+
+  function cRow(e) {
+    const when = e.allDay ? (cEnd(e) !== e.date ? cLabel(e.date) + '–' + cLabel(cEnd(e)) : 'All day') : (e.start || '') + (e.end ? '–' + e.end : '');
+    const outs = cOuts(e.date);
+    return '<div class="task" data-cev="' + esc(e.id) + '" data-ctype="' + e.type + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(e.title) + '</div>' +
+      '<div class="m"><span>' + esc(cLabel(e.date) + ' · ' + when) + '</span>' + (e.location ? '<span>' + esc(String(e.location).split(',')[0]) + '</span>' : '') +
+      (outs.length ? '<span style="color:var(--red)">' + esc(outs.map((b) => b.member).join(', ')) + ' out</span>' : '') + '</div></div>' +
+      '<span class="badge ' + (e.type === 'lead' ? 'amb' : 'st') + '">' + (e.type === 'lead' ? 'Lead' : 'Band') + '</span></div>';
+  }
+  function cMonthView() {
+    const t = cTodayS(); if (!calMonth) calMonth = t.slice(0, 7);
+    const [y, m] = calMonth.split('-').map(Number), first = new Date(y, m - 1, 1), dow = first.getDay();
+    let cells = '';
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(y, m - 1, 1 - dow + i), dd = cds(d);
+      if (i >= 35 && d.getMonth() !== m - 1) break;
+      const its = cOn(dd), outs = cOuts(dd);
+      const dots = its.slice(0, 4).map((e) => '<i class="cdot ' + (e.type === 'lead' ? 'ld' : 'ev') + '"></i>').join('') + outs.map(() => '<i class="cdot bo"></i>').join('');
+      cells += '<div class="cd' + (d.getMonth() !== m - 1 ? ' out' : '') + (dd === t ? ' today' : '') + (dd === calDay ? ' sel' : '') + (outs.length ? ' bk' : '') + '" data-cday="' + dd + '"><span class="n">' + d.getDate() + '</span><span class="dots">' + dots + '</span></div>';
+    }
+    const mLabel = first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const next = cItems().filter((e) => cEnd(e) >= t && e.date <= cAddDays(t, 14)).sort((a, b) => (a.date + (a.start24 || '')).localeCompare(b.date + (b.start24 || ''))).slice(0, 6);
+    return '<div class="row" style="margin:6px 0 10px"><button class="icon-btn" data-cmon="-1" aria-label="Previous month">‹</button><div style="flex:1;text-align:center;font-weight:700">' + esc(mLabel) + '</div><button class="icon-btn" data-cmon="1" aria-label="Next month">›</button></div>' +
+      '<div class="cgrid">' + ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((x) => '<div class="dow">' + x + '</div>').join('') + cells + '</div>' +
+      '<div class="row note" style="gap:12px;margin:10px 2px;flex-wrap:wrap"><span><i class="cdot ev"></i> Band calendar</span><span><i class="cdot bo"></i> Someone’s out</span>' +
+      '<label style="margin-left:auto;display:flex;align-items:center;gap:8px"><i class="cdot ld"></i> Show leads <input type="checkbox" id="cLeads"' + (calLeads ? ' checked' : '') + ' style="width:20px;height:20px"></label></div>' +
+      (calDay ? cDayBlock(calDay) : '<div class="group-h">Next two weeks</div><div class="card">' + (next.map(cRow).join('') || '<div class="empty">Nothing on the calendar in the next two weeks.</div>') + '</div>');
+  }
+  function cDayBlock(d) {
+    const its = cOn(d), outs = cOuts(d);
+    return '<div class="group-h">' + esc(cLong(d)) + '</div>' +
+      (outs.length ? '<div class="card" style="border-color:#6b2a30"><div class="note" style="color:var(--red);font-weight:700;margin-bottom:4px">Out this day</div>' +
+        outs.map((b) => '<div style="font-size:14px;padding:3px 0"><b>' + esc(b.member) + '</b> <span class="note">' + (b.start === b.end ? '' : esc(cLabel(b.start) + '–' + cLabel(b.end))) + (b.note ? ' · ' + esc(b.note) : '') + '</span></div>').join('') + '</div>' : '') +
+      '<div class="card">' + (its.map(cRow).join('') || '<div class="empty">Nothing on the calendar.</div>') + '</div>' +
+      '<div class="row" style="flex-wrap:wrap">' + (canEditCal() ? '<button class="btn small" data-cadd="' + d + '">' + (canDo('cal_direct') ? 'Add event' : 'Request an event') + '</button>' : '') +
+      (canDo('blackouts') ? '<button class="btn ghost small" data-cout="' + d + '">I’m out this day</button>' : '') + '</div>';
+  }
+  function cListView() {
+    const t = cTodayS(), end = cAddDays(t, 120);
+    const items = cItems().filter((e) => cEnd(e) >= t && e.date <= end).sort((a, b) => (a.date + (a.start24 || '')).localeCompare(b.date + (b.start24 || '')));
+    const byDay = {};
+    items.forEach((e) => { const k = e.date < t ? t : e.date; (byDay[k] = byDay[k] || []).push(e); });
+    (cC().blackouts || []).filter((b) => (b.end || b.start) >= t).forEach((b) => { const k = b.start < t ? t : b.start; byDay[k] = byDay[k] || []; });
+    return Object.keys(byDay).sort().map((k) => {
+      const o = cOuts(k);
+      return '<div class="group-h">' + esc(cLong(k)) + '</div>' + (o.length ? '<div class="note" style="color:var(--red);margin:-2px 4px 6px">Out: ' + esc(o.map((b) => b.member + (b.note ? ' (' + b.note + ')' : '')).join(', ')) + '</div>' : '') +
+        (byDay[k].length ? '<div class="card">' + byDay[k].map(cRow).join('') + '</div>' : '');
+    }).join('') || '<div class="card"><div class="empty">Nothing coming up in the next four months.</div></div>';
+  }
+  function cBlackoutView() {
+    const t = cTodayS(), B = (cC().blackouts || []).filter((b) => (b.end || b.start) >= t).sort((a, b) => a.start.localeCompare(b.start));
+    const mine = B.filter((b) => b.mine), others = B.filter((b) => !b.mine);
+    const row = (b) => '<div class="task"><div class="li-main"><div class="t">' + esc(b.member) + ' · ' + esc(b.start === b.end || !b.end ? cLong(b.start) : cLabel(b.start) + ' – ' + cLabel(b.end)) + '</div>' + (b.note ? '<div class="m">' + esc(b.note) + '</div>' : '') + '</div>' +
+      ((b.mine && canDo('blackouts')) || isAdmin() ? '<button class="btn ghost small" data-bo="' + esc(b.id) + '">Remove</button>' : '') + '</div>';
+    return (canDo('blackouts') ? '<button class="btn" data-cout="" style="margin:6px 0 10px">Add blackout dates</button>' : '<div class="tip">Adding blackout dates is turned off for members right now.</div>') +
+      '<p class="note" style="margin:0 2px 10px">Blackouts show on the band calendar as “⛔ Name unavailable” so everyone sees them before booking anything.</p>' +
+      '<div class="group-h">' + (isAdmin() ? 'Yours' : 'Your dates') + '</div><div class="card">' + (mine.map(row).join('') || '<div class="empty">None coming up.</div>') + '</div>' +
+      '<div class="group-h">Everyone else</div><div class="card">' + (others.map(row).join('') || '<div class="empty">No one else is out.</div>') + '</div>';
+  }
+  function cRequestView() {
+    const R = (cC().requests || []).slice().sort((a, b) => ((a.status && a.status !== 'Pending') ? 1 : 0) - ((b.status && b.status !== 'Pending') ? 1 : 0) || String(b.created || '').localeCompare(String(a.created || '')));
+    if (!R.length) return '<div class="card"><div class="empty">' + (isAdmin() ? 'No requests waiting.' : 'You haven’t sent any requests lately.') + '</div></div>';
+    return '<div class="card">' + R.map((q) => {
+      const title = q.title || q.summary || (q.event && q.event.title) || 'Calendar change', pend = !q.status || q.status === 'Pending';
+      return '<div class="task"><div class="li-main"><div class="t">' + (q.type ? '<span class="badge st">' + esc(q.type) + '</span> ' : '') + esc(title) + ' <span class="note">' + esc(q.status || 'Pending') + '</span></div>' +
+        '<div class="m">' + (q.by ? '<span>From ' + esc(q.by) + '</span>' : '') + (q.date ? '<span>' + esc(cLabel(q.date)) + (q.start ? ' · ' + esc(q.start) + (q.end ? '–' + esc(q.end) : '') : '') + '</span>' : '') + (q.location ? '<span>' + esc(q.location) + '</span>' : '') + '</div>' +
+        (q.details ? '<div class="m" style="white-space:pre-wrap">' + esc(q.details) + '</div>' : '') + (q.note ? '<div class="m">' + esc(q.note) + '</div>' : '') +
+        (pend ? '<div class="row" style="margin-top:8px">' + (isAdmin() ? '<button class="btn ghost small" data-req="decline" data-id="' + esc(q.id) + '">Decline</button><button class="btn small" data-req="approve" data-id="' + esc(q.id) + '">Approve</button>'
+          : (q.mine !== false ? '<button class="btn ghost small" data-req="cancel" data-id="' + esc(q.id) + '">Cancel request</button>' : '')) + '</div>' : '') + '</div></div>';
+    }).join('') + '</div>';
+  }
   function renderCal() {
-    const c = (calData && calData.cal) || {};
-    const today = startOfToday();
-    const reqs = c.requests || [];
-    $('calDot').hidden = !(isAdmin() && reqs.length); $('calDot').textContent = reqs.length;
+    const P = cPending();
+    $('calDot').hidden = !(isAdmin() && P.length); $('calDot').textContent = P.length;
     $('addEvent').hidden = !canEditCal();
     $('addBlackout').hidden = !canDo('blackouts');
-    let h = '';
-    if (reqs.length) {
-      h += card(isAdmin() ? 'Requests waiting on you' : 'Your requests', reqs.length, reqs.map((q) => {
-        const title = q.title || q.summary || (q.event && q.event.title) || 'Calendar change';
-        const qd = q.date || (q.event && q.event.date); const meta = [q.member || q.by || q.requestedBy, q.action || q.kind, qd ? (dayLabel(toDate(qd)) || qd) : ''].filter(Boolean).join(' · ');
-        return '<div class="task"><div class="li-main"><div class="t">' + esc(title) + '</div><div class="m">' + esc(meta) + '</div>' +
-          (q.note ? '<div class="m">' + esc(q.note) + '</div>' : '') +
-          '<div class="row" style="margin-top:8px">' + (isAdmin()
-            ? '<button class="btn small" data-req="approve" data-id="' + esc(q.id) + '">Approve</button><button class="btn ghost small" data-req="decline" data-id="' + esc(q.id) + '">Decline</button>'
-            : (q.mine !== false ? '<button class="btn ghost small" data-req="cancel" data-id="' + esc(q.id) + '">Cancel request</button>' : '')) +
-          '</div></div></div>';
-      }).join(''));
-    }
-    const evs = (c.events || []).filter((e) => { const end = toDate(e.endDate) || toDate(e.date); return end && end >= today; })
-      .sort((a, b) => (toDate(a.date) || 0) - (toDate(b.date) || 0) || String(a.start24 || '').localeCompare(String(b.start24 || '')));
-    if (evs.length) {
-      const byMonth = {};
-      evs.forEach((e) => { const d = toDate(e.date); const k = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); (byMonth[k] = byMonth[k] || []).push(e); });
-      Object.keys(byMonth).forEach((m) => {
-        h += card(m, byMonth[m].length, byMonth[m].map((e) => {
-          const d = toDate(e.date);
-          const when = dayLabel(d) + (e.endDate && e.endDate !== e.date ? ' – ' + dayLabel(toDate(e.endDate)) : '') + (e.allDay ? '' : (e.start ? ' · ' + e.start + (e.end ? '–' + e.end : '') : ''));
-          return '<div class="task" data-ev="' + esc(e.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(e.title) + '</div>' +
-            '<div class="m">' + (e.type ? '<span class="badge st">' + esc(e.type) + '</span>' : '') + '<span>' + esc(when) + '</span>' + (e.location ? '<span>' + esc(e.location) + '</span>' : '') + '</div></div></div>';
-        }).join(''));
-      });
-    } else h += '<div class="card"><div class="empty">Nothing on the band calendar yet.</div></div>';
-    const bos = (c.blackouts || []).filter((b) => { const end = toDate(b.end) || toDate(b.start); return end && end >= today; })
-      .sort((a, b) => (toDate(a.start) || 0) - (toDate(b.start) || 0));
-    h += card('Blackout dates', bos.length, bos.length ? bos.map((b) => {
-      const range = dayLabel(toDate(b.start)) + (b.end && b.end !== b.start ? ' – ' + dayLabel(toDate(b.end)) : '');
-      const canRemove = isAdmin() || b.mine;
-      return '<div class="task"><div class="li-main"><div class="t">' + esc(b.member || '') + '</div><div class="m"><span>' + esc(range) + '</span>' + (b.note ? '<span>' + esc(b.note) + '</span>' : '') + '</div></div>' +
-        (canRemove ? '<button class="icon-btn" data-bo="' + esc(b.id) + '" aria-label="Remove blackout">✕</button>' : '') + '</div>';
-    }).join('') : '<div class="empty">No blackout dates.</div>');
-    $('calList').innerHTML = h;
+    const tabs = [['month', 'Month'], ['list', 'Upcoming'], ['out', 'Blackouts'], ['req', 'Requests' + (P.length ? ' (' + P.length + ')' : '')]];
+    const body = calView === 'list' ? cListView() : calView === 'out' ? cBlackoutView() : calView === 'req' ? cRequestView() : cMonthView();
+    $('calList').innerHTML = (isAdmin() && P.length && calView !== 'req' ? '<div class="tip" data-cview="req" style="cursor:pointer">' + P.length + ' calendar request' + (P.length > 1 ? 's' : '') + ' waiting for you. Tap to review.</div>' : '') +
+      '<div class="seg">' + tabs.map(([k, l]) => '<button data-cview="' + k + '" class="' + (calView === k ? 'on' : '') + '">' + esc(l) + '</button>').join('') + '</div>' + body;
   }
+  function cDetail(e) {
+    const outs = (cC().blackouts || []).filter((b) => b.start <= cEnd(e) && (b.end || b.start) >= e.date);
+    const when = e.allDay ? (cEnd(e) !== e.date ? cLong(e.date) + ' – ' + cLong(cEnd(e)) : cLong(e.date) + ' · all day') : cLong(e.date) + ' · ' + (e.start || '') + (e.end ? '–' + e.end : '');
+    const direct = canDo('cal_direct');
+    openSheet('<div id="calSheet"><div class="row"><h3 style="flex:1;margin:0">' + esc(e.title) + '</h3><span class="badge ' + (e.type === 'lead' ? 'amb' : 'st') + '">' + (e.type === 'lead' ? 'Booking lead' : 'Band calendar') + '</span></div>' +
+      '<div class="kv" style="margin-top:10px"><div class="k">When</div><div class="v">' + esc(when) + '</div>' +
+      (e.location ? '<div class="k">Where</div><div class="v"><a style="color:var(--blue)" href="https://maps.google.com/?q=' + encodeURIComponent(e.location) + '" target="_blank" rel="noopener">' + esc(e.location) + '</a></div>' : '') +
+      (outs.length ? '<div class="k">Out</div><div class="v" style="color:var(--red)">' + outs.map((b) => esc(b.member) + (b.note ? ' – ' + esc(b.note) : '')).join('<br>') + '</div>' : '') + '</div>' +
+      (e.details ? '<div class="card" style="white-space:pre-wrap;font-size:14px">' + esc(e.details) + '</div>' : '') +
+      (e.type === 'event' ? (canEditCal() ? '<div class="row" style="margin-top:10px"><button class="btn ghost" data-cdel="' + esc(e.id) + '">' + (direct ? 'Delete' : 'Request removal') + '</button><button class="btn" data-cedit="' + esc(e.id) + '">' + (direct ? 'Edit' : 'Request a change') + '</button></div>' : '')
+        : '<p class="note">Leads come from the booking scans. They move into the band calendar once a show is confirmed.</p>') +
+      '<button class="btn ghost" data-cclose="1" style="margin-top:10px">Close</button></div>');
+  }
+  async function cDelete(e, b) {
+    const direct = canDo('cal_direct');
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again'; toast(direct ? 'Tap again to remove it from the band calendar' : 'Tap again to ask Garrett to remove it'); return; }
+    b.disabled = true;
+    try { const res = await call('tdDeleteEvent', [e.id, e.title]); closeSheet(); toast(res && (res.request || res.pending || res.requested) ? 'Removal request sent to Garrett' : 'Removed from the band calendar'); loadCal(); }
+    catch (er) { if (handleAuthError(er)) return; toast(er.message); b.disabled = false; }
+  }
+  $('sheet').addEventListener('click', (ev) => {
+    if (!$('calSheet')) return;
+    const t = ev.target;
+    if (t.closest('[data-cclose]')) { closeSheet(); return; }
+    const ed = t.closest('[data-cedit]'); if (ed) { const e = cFind(ed.dataset.cedit, 'event'); if (e) eventForm(e); return; }
+    const dl = t.closest('[data-cdel]'); if (dl) { const e = cFind(dl.dataset.cdel, 'event'); if (e) cDelete(e, dl); }
+  });
+  $('calList').addEventListener('change', (ev) => { if (ev.target.id === 'cLeads') { calLeads = ev.target.checked; store.set('sg_app_cal_leads', calLeads); renderCal(); } });
 
-  function eventForm(e) {
+  function eventForm(e, preDate) {
     const isNew = !e;
-    e = e || {};
+    e = e || (preDate ? { date: preDate } : {});
     openSheet('<h3>' + (isNew ? 'New band event' : esc(e.title)) + '</h3>' +
       (!isNew && e.type ? '<div class="note">' + esc(e.type) + '</div>' : '') +
       '<label class="f">Name</label><input type="text" id="eTitle" value="' + esc(e.title || '') + '">' +
@@ -1277,11 +1423,12 @@
     };
   }
 
-  function blackoutForm() {
+  function blackoutForm(preDate) {
+    if (typeof preDate !== 'string') preDate = '';
     const members = (calData && calData.members) || [];
     openSheet('<h3>Blackout dates</h3><p class="sub">Days you can’t play or rehearse.</p>' +
       (isAdmin() && members.length ? '<label class="f">Who</label><select id="bWho">' + members.map((m) => '<option' + (m === session.name ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select>' : '') +
-      '<div class="row"><div style="flex:1"><label class="f">From</label><input type="date" id="bStart"></div><div style="flex:1"><label class="f">To (optional)</label><input type="date" id="bEnd"></div></div>' +
+      '<div class="row"><div style="flex:1"><label class="f">From</label><input type="date" id="bStart" value="' + esc(preDate) + '"></div><div style="flex:1"><label class="f">To (optional)</label><input type="date" id="bEnd" value="' + esc(preDate) + '"></div></div>' +
       '<label class="f">Note (optional)</label><input type="text" id="bNote" placeholder="e.g. Work">' +
       '<div class="err" id="bErr"></div><div class="row"><button class="btn ghost" id="bCancel">Cancel</button><button class="btn" id="bSave">Add</button></div>');
     $('bCancel').onclick = closeSheet;
@@ -1296,11 +1443,16 @@
   }
 
   $('calList').addEventListener('click', async (e) => {
-    const ev = e.target.closest('[data-ev]');
-    if (ev) { const x = ((calData && calData.cal.events) || []).find((y) => y.id === ev.dataset.ev); if (x) eventForm(x); return; }
+    const cv = e.target.closest('[data-cview]'); if (cv) { calView = cv.dataset.cview; renderCal(); return; }
+    const cm = e.target.closest('[data-cmon]'); if (cm) { const [y, m] = (calMonth || cTodayS().slice(0, 7)).split('-').map(Number); const d = new Date(y, m - 1 + Number(cm.dataset.cmon), 1); calMonth = ymd(d).slice(0, 7); calDay = null; renderCal(); return; }
+    const cdy = e.target.closest('[data-cday]'); if (cdy) { calDay = calDay === cdy.dataset.cday ? null : cdy.dataset.cday; renderCal(); return; }
+    const ca = e.target.closest('[data-cadd]'); if (ca) { eventForm(null, ca.dataset.cadd); return; }
+    const co = e.target.closest('[data-cout]'); if (co) { blackoutForm(co.dataset.cout || ''); return; }
+    const ev = e.target.closest('[data-cev]');
+    if (ev) { const x = cFind(ev.dataset.cev, ev.dataset.ctype); if (x) cDetail(x); return; }
     const bo = e.target.closest('[data-bo]');
     if (bo) {
-      if (!confirm('Remove this blackout?')) return;
+      if (bo.dataset.armed !== '1') { bo.dataset.armed = '1'; bo.textContent = 'Tap again'; return; }
       try { await call('tdRemoveBlackout', [bo.dataset.bo]); toast('Blackout removed'); loadCal(); }
       catch (er) { if (handleAuthError(er)) return; toast(er.message); }
       return;
@@ -1315,8 +1467,8 @@
       } catch (er) { if (handleAuthError(er)) return; toast(er.message); }
     }
   });
-  $('addEvent').onclick = () => eventForm(null);
-  $('addBlackout').onclick = blackoutForm;
+  $('addEvent').onclick = () => eventForm(null, calDay || '');
+  $('addBlackout').onclick = () => blackoutForm(calDay || '');
 
   // ================= SHOWS (band) =================
   // tdShows -> { shows:[{row, key, date(yyyy-MM-dd), dateText, status, section, venue, city, bands, contact, ticketLink, eventLink, details,
@@ -2338,6 +2490,7 @@
   // tdContent -> {posts:[{row,id,date,week,day,pillar,idea,platforms,asset,caption,hashtags,status,approved,link,results,flag}], pillars, statuses, platforms, canEdit, today}
   // tdSaveContent({row?,idea,date,pillar,platforms,asset,caption,hashtags,status,origIdea}) tdContentStatus(row,idea,status,link,results) tdApproveContent(row,idea) tdClaimContent(postId) tdDeleteContent(row,idea)[admin]
   let bandView = 'music', musicView = 'sets', musicData = null, merchData = null, contentData = null, bandCan = null;
+  let bandMoneyData = null;   // tdShows (money + reconciled shows) for Band → Money (8h)
   let songQuery = '', contentFilter = 'upcoming', setDraft = null;
   const bandOK = (perm) => isAdmin() || !!(bandCan && bandCan[perm]);
   const songIdx = () => { const m = {}; ((musicData && musicData.songs) || []).forEach((s) => { m[s.title.trim().toLowerCase()] = s; }); return m; };
@@ -2354,17 +2507,61 @@
     $('bandErr').textContent = '';
     if (bandView === 'report') { renderReport(); return; }
     if (bandView === 'info') { await ensureBandCan(); renderInfo(); return; }
-    const has = bandView === 'music' ? musicData : bandView === 'merch' ? merchData : contentData;
+    const has = bandView === 'music' ? musicData : bandView === 'merch' ? merchData : bandView === 'money' ? bandMoneyData : contentData;
     if (has) renderBand(); else $('bandList').innerHTML = '<div class="empty">Loading…</div>';
     try {
       await ensureBandCan();
       if (bandView === 'music') musicData = await call('tdMusic');
       else if (bandView === 'merch') merchData = await call('tdMerch');
+      else if (bandView === 'money') bandMoneyData = await call('tdShows');
       else contentData = await call('tdContent');
       renderBand();
     } catch (e) { if (handleAuthError(e)) return; $('bandErr').textContent = navigator.onLine === false ? 'You’re offline.' : e.message; }
   }
-  function renderBand() { if (bandView === 'music') renderMusic(); else if (bandView === 'merch') renderMerch(); else if (bandView === 'report') renderReport(); else if (bandView === 'info') renderInfo(); else renderContent(); }
+  function renderBand() { if (bandView === 'music') renderMusic(); else if (bandView === 'merch') renderMerch(); else if (bandView === 'money') renderBandMoney(); else if (bandView === 'report') renderReport(); else if (bandView === 'info') renderInfo(); else renderContent(); }
+
+
+  // ---------- BAND MONEY (Band → Money, like the old band app) — phase 8h ----------
+  function renderBandMoney() {
+    const D = bandMoneyData || {}, M = D.money || {}, f = M.fund || {}, y = M.ytd || {}, sh = M.shows || {};
+    const R = (D.shows || []).filter((s) => s.recon).slice().reverse(), cats = M.expenseCats || [], maxC = Math.max(1, ...cats.map((c) => Number(c.total) || 0));
+    const k = (l, v, s, cls) => '<div class="okpi"><div class="l">' + l + '</div><div class="v ' + (cls || '') + '">' + v + '</div><div class="s">' + s + '</div></div>';
+    const yn = (Number(y.income) || 0) - (Number(y.expenses) || 0);
+    $('bandList').innerHTML = '<div class="ogrid">' + k('Band fund (all time)', money(f.net), money(f.income) + ' in · ' + money(f.expenses) + ' out', (f.net || 0) >= 0 ? 'pos' : 'neg') +
+      k(esc(M.year || '') + ' so far', money(yn), money(y.income) + ' in · ' + money(y.expenses) + ' out', yn >= 0 ? 'pos' : 'neg') +
+      k('Reconciled shows', esc(sh.count || 0), esc(sh.attendance || 0) + ' people · ' + money(sh.gross) + ' gross') +
+      k('Show + merch net', money(sh.net), money(sh.merch) + ' of it merch', (sh.net || 0) >= 0 ? 'pos' : 'neg') + '</div>' +
+      '<p class="note" style="margin:4px 2px 0">Band fund = every Twisted Dragon row in the Stage Garrett LLC Ledger. Show numbers come from the Show Reconciliations tab.</p>' +
+      card('Shows', R.length, R.map((s) => '<div class="task" data-bmshow="' + esc(s.key) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(s.recon.name || s.venue) + '</div>' +
+        '<div class="m"><span>' + esc(dayLabel(toDate(s.date)) + ' ' + String(s.date || '').slice(0, 4)) + '</span>' + (s.recon.venue ? '<span>' + esc(s.recon.venue) + '</span>' : '') + '<span>' + esc(s.recon.attendance || 0) + ' people</span><span>' + money(s.recon.gross) + ' gross</span><span>' + money(s.recon.expenses) + ' costs</span></div></div>' +
+        '<div class="li-right ' + ((s.recon.totalNet || 0) >= 0 ? 'pos' : 'neg') + '">' + money(s.recon.totalNet) + '</div></div>').join('') || '<div class="empty">No reconciled shows yet.</div>') +
+      (cats.length ? '<div class="card"><h2>Where the money went in ' + esc(M.year || '') + '</h2>' + cats.map((c) => '<div style="margin:8px 0"><div class="row" style="font-size:14px"><span style="flex:1">' + esc(c.name) + '</span><b>' + money(c.total) + '</b></div><div class="av-bar"><i style="width:' + Math.round((Number(c.total) || 0) / maxC * 100) + '%"></i></div></div>').join('') + '</div>' : '') +
+      card('Recent band transactions', (M.recent || []).length, (M.recent || []).map((x) => '<div class="task"><div class="li-main"><div class="t">' + esc(x.description || x.category) + '</div><div class="m"><span>' + esc(dayLabel(toDate(x.date))) + '</span><span>' + esc(x.category || '') + '</span>' + (x.vendor ? '<span>' + esc(x.vendor) + '</span>' : '') + '</div></div>' +
+        '<div class="li-right ' + (x.type === 'Income' ? 'pos' : '') + '">' + (x.type === 'Income' ? '+' : '−') + money(x.amount) + '</div></div>').join('') || '<div class="empty">No Twisted Dragon rows in the Ledger yet.</div>');
+  }
+  $('bandList').addEventListener('click', (e) => {
+    const s = e.target.closest('[data-bmshow]'); if (!s) return;
+    const key = s.dataset.bmshow; goTab('shows'); if (showsView !== 'shows') setShowsView('shows');
+    let n = 0; const t = setInterval(() => { n++; if (typeof findShow === 'function' && findShow(key)) { clearInterval(t); openShow(key); } else if (n > 60) clearInterval(t); }, 200);
+  });
+
+
+  // Stage view: full-screen, big numbered setlist for playing live (like the old band app). Tap anywhere to close. (8h)
+  function stageView(st) {
+    const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const songs = (musicData && musicData.songs) || [];
+    let n = 0;
+    const el = $('stage');
+    el.innerHTML = '<div class="stg-h">' + esc(st.name) + ' · tap anywhere to close</div>' + (st.items || []).map((it) => {
+      if (!it.extra) n++;
+      const so = it.extra ? null : songs.find((x) => norm(x.title) === norm(it.t));
+      const meta = [so && so.key2, so && so.tuning, so && so.bpm ? so.bpm + ' bpm' : '', it.note].filter(Boolean);
+      return '<div class="sl' + (it.extra ? ' ex' : '') + '"><i>' + (it.extra ? '' : n) + '</i><div>' + esc(it.t) + (it.extra && it.mins ? ' · ' + esc(it.mins) + ' min' : '') + (meta.length ? '<small>' + meta.map(esc).join(' · ') + '</small>' : '') + '</div></div>';
+    }).join('');
+    closeSheet(); el.hidden = false; el.scrollTop = 0;
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => { el._wl = w; }).catch(() => {}); } catch (e) {}
+  }
+  $('stage').addEventListener('click', () => { const el = $('stage'); el.hidden = true; try { if (el._wl) { el._wl.release(); el._wl = null; } } catch (e) {} });
 
   // ---------- MUSIC ----------
   function renderMusic() {
@@ -2436,7 +2633,8 @@
           : '<div class="task"><div style="width:22px;color:var(--muted);font-variant-numeric:tabular-nums">' + (++n) + '</div><div class="li-main"><div class="t">' + esc(it.t) + '</div>' + (it.note ? '<div class="m">' + esc(it.note) + '</div>' : '') + '</div></div>').join('') || '<div class="empty">No songs yet.</div>') + '</div>' +
         (d.notes ? '<p class="note" style="white-space:pre-wrap">' + esc(d.notes) + '</p>' : '') +
         (d.updatedBy ? '<p class="note">Last edited by ' + esc(d.updatedBy) + (d.updated ? ' · ' + esc(String(d.updated).slice(0, 10)) : '') + '</p>' : '') +
-        (edit ? '<div class="row"><button class="btn ghost" data-bx="delSet">Delete</button><button class="btn" data-bx="editSet">Edit</button></div>' : '');
+        '<button class="btn" data-bx="stageSet" style="margin-bottom:8px">Stage view</button>' +
+        (edit ? '<div class="row"><button class="btn ghost" data-bx="delSet">Delete</button><button class="btn ghost" data-bx="dupSet">Duplicate</button><button class="btn ghost" data-bx="editSet">Edit</button></div>' : '');
     } else {
       const lib = ((musicData && musicData.songs) || []).slice().sort((a, b) => (a.status === 'In rotation' ? 0 : 1) - (b.status === 'In rotation' ? 0 : 1) || a.title.localeCompare(b.title));
       h += '<h3>' + (d.id ? 'Edit setlist' : 'New setlist') + '</h3>' +
@@ -2578,6 +2776,8 @@
     };
     if (act === 'close') { closeSheet(); setDraft = null; return; }
     if (act === 'editSet') { renderSetSheet(true); return; }
+    if (act === 'dupSet') { setDraft = Object.assign(JSON.parse(JSON.stringify(setDraft)), { id: '', show: '', date: '', status: 'Draft', updated: '', updatedBy: '' }); setDraft.name = setDraft.name + ' (copy)'; renderSetSheet(true); return; }
+    if (act === 'stageSet') { stageView(setDraft); return; }
     if (act === 'cancelEdit') { setDraft = JSON.parse(JSON.stringify(musicData.setlists.find((x) => x.id === setDraft.id))); renderSetSheet(false); return; }
     if (act === 'addExtra') { syncDraft(); const t = $('stExtra').value.trim(); if (!t) return; setDraft.items.push({ t, extra: true, mins: Number($('stMins').value) || 0 }); renderSetSheet(true); return; }
     if (act === 'saveSet') {
@@ -4428,6 +4628,60 @@
     if (!$('avSheet')) return; const t = e.target;
     if (t.id === 'avQeTiers' && AV.QE) { AV.QE.tiersOn = t.checked; $('avQeHelp').hidden = !t.checked; avQeRender(); }
   });
+
+  // ================= MONEY OVERVIEW (Money → Overview, like the old LLC Money screen) — phase 8h =================
+  let ovwData = null, ovwMonth = null;
+  const ymLabelM = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); };
+  const ymShortM = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short' }); };
+  async function loadOverview() {
+    if (ovwData) renderOverview(); else $('ovwBody').innerHTML = '<div class="empty">Loading…</div>';
+    $('ovwErr').textContent = '';
+    try {
+      const r = await batch([{ fn: 'getMoney' }, { fn: 'getBootstrap' }]);
+      if (!r[0].ok) throw new Error(r[0].error);
+      ovwData = { m: r[0].data || {}, divisions: (r[1].ok && r[1].data && r[1].data.divisions) || [] };
+      renderOverview();
+    } catch (e) { if (handleAuthError(e)) return; $('ovwErr').textContent = navigator.onLine === false ? 'You’re offline.' : e.message; }
+  }
+  function ovwTotals(ym) {
+    const m = ((ovwData.m.months || {})[ym]) || {}; let inc = 0, exp = 0;
+    Object.values(m).forEach((x) => { inc += Number(x.inc) || 0; exp += Number(x.exp) || 0; });
+    return { inc, exp, net: inc - exp, byDiv: m };
+  }
+  function renderOverview() {
+    const M = ovwData.m, cm = M.currentMonth || ymd(new Date()).slice(0, 7), yr = String(M.year || cm.slice(0, 4));
+    const months = Object.keys(M.months || {}).sort(); if (months.indexOf(cm) === -1) months.push(cm); months.sort();
+    const sel = ovwMonth && months.indexOf(ovwMonth) > -1 ? ovwMonth : cm, cur = ovwTotals(sel);
+    let yi = 0, ye = 0; months.filter((m) => m.startsWith(yr)).forEach((m) => { const t = ovwTotals(m); yi += t.inc; ye += t.exp; });
+    const ytd = yi - ye, pct = Number(M.taxPct) || 0, reserve = Math.max(0, ytd) * pct / 100, iv = M.invoices || {};
+    const last6 = months.slice(-6), max = Math.max(1, ...last6.map((m) => { const t = ovwTotals(m); return Math.max(t.inc, t.exp); }));
+    const bars = last6.map((m) => { const t = ovwTotals(m); return '<div class="ob' + (m === sel ? ' sel' : '') + '" data-ovm="' + m + '"><div class="obs"><i class="in" style="height:' + (t.inc / max * 100).toFixed(1) + '%"></i><i class="out" style="height:' + (t.exp / max * 100).toFixed(1) + '%"></i></div><div class="obl">' + esc(ymShortM(m)) + '</div></div>'; }).join('');
+    const divs = (ovwData.divisions || []).concat(Object.keys(cur.byDiv).filter((d) => (ovwData.divisions || []).indexOf(d) === -1));
+    const drows = divs.map((d) => { const x = cur.byDiv[d]; if (!x || (!x.inc && !x.exp)) return ''; const n = (x.inc || 0) - (x.exp || 0);
+      return '<tr data-ovdiv="' + esc(d) + '"><td>' + esc(d) + '</td><td>' + money(x.inc) + '</td><td>' + money(x.exp) + '</td><td class="' + (n < 0 ? 'neg' : 'pos') + '">' + money(n) + '</td></tr>'; }).join('');
+    const bills = (M.bills || []).filter((b) => b.days != null && b.days <= 30).sort((a, b) => a.days - b.days);
+    const k = (l, v, s, cls, act) => '<div class="okpi' + (act ? ' tap' : '') + '"' + (act ? ' data-ova="' + act + '"' : '') + '><div class="l">' + l + '</div><div class="v ' + (cls || '') + '">' + v + '</div><div class="s">' + s + '</div></div>';
+    $('ovwBody').innerHTML = '<div class="row" style="margin:4px 2px 10px"><div class="group-h" style="margin:0;flex:1">Month</div><select id="ovwSel" style="width:auto;margin:0">' + months.slice().reverse().map((m) => '<option value="' + m + '"' + (m === sel ? ' selected' : '') + '>' + esc(ymLabelM(m)) + '</option>').join('') + '</select></div>' +
+      '<div class="ogrid">' + k('Money in', money(cur.inc), esc(ymLabelM(sel)), 'pos') + k('Money out', money(cur.exp), esc(ymLabelM(sel)), 'neg') + k('Net', money(cur.net), esc(ymLabelM(sel)), cur.net < 0 ? 'neg' : 'pos') +
+        k('Net ' + esc(yr) + ' to date', money(ytd), money(yi) + ' in · ' + money(ye) + ' out', ytd < 0 ? 'neg' : '') +
+        k('Tax set-aside target', money(reserve), pct + '% of ' + esc(yr) + ' net · tap to change', '', 'tax') +
+        k('Unpaid invoices', money(iv.unpaidTotal), (iv.sentCount || 0) + ' sent' + (iv.overdueCount ? ' · ' + iv.overdueCount + ' overdue' : '') + (iv.draftCount ? ' · ' + iv.draftCount + ' draft' : ''), '', 'inv') +
+        k('Review flags', esc(M.flagged || 0), 'open in the Ledger', M.flagged ? 'neg' : '', 'flags') + k('Miles ' + esc(yr), (Number(M.milesYtd) || 0).toLocaleString(), 'from the Mileage tab', '') + '</div>' +
+      '<div class="group-h">Last 6 months</div><div class="card"><div class="ochart">' + bars + '</div><div class="row note" style="gap:14px;margin-top:6px"><span><i class="cdot" style="background:var(--green)"></i> Money in</span><span><i class="cdot" style="background:var(--red)"></i> Money out</span><span style="margin-left:auto">Tap a month</span></div></div>' +
+      '<div class="group-h">By division · ' + esc(ymLabelM(sel)) + '</div><div class="card">' + (drows ? '<table class="otbl"><tr><th>Division</th><th>In</th><th>Out</th><th>Net</th></tr>' + drows +
+        '<tr class="tot"><td>Total</td><td>' + money(cur.inc) + '</td><td>' + money(cur.exp) + '</td><td class="' + (cur.net < 0 ? 'neg' : 'pos') + '">' + money(cur.net) + '</td></tr></table><div class="note" style="margin-top:6px">Tap a division to see its Ledger rows.</div>' : '<div class="empty">No transactions this month.</div>') + '</div>' +
+      '<div class="group-h">Bills due in the next 30 days</div><div class="card">' + (bills.length ? bills.map((b) => '<div class="task"><div class="li-main"><div class="t">' + esc(b.name) + '</div><div class="m"><span style="' + (b.days < 0 ? 'color:var(--red)' : b.days <= 7 ? 'color:var(--amber)' : '') + '">' +
+        esc(b.days < 0 ? Math.abs(b.days) + ' days late' : b.days === 0 ? 'Due today' : 'In ' + b.days + ' day' + (b.days === 1 ? '' : 's')) + ' · ' + esc(cLabel(b.nextDue)) + '</span><span>' + esc(b.division || '') + '</span>' + (b.autopay ? '<span class="badge st">Autopay</span>' : '') + '</div></div><div class="li-right">' + money(b.amount) + '</div></div>').join('') : '<div class="empty">Nothing due in the next 30 days.</div>') + '</div>';
+  }
+  $('ovwBody').addEventListener('click', (e) => {
+    const m = e.target.closest('[data-ovm]'); if (m) { ovwMonth = m.dataset.ovm; renderOverview(); return; }
+    const d = e.target.closest('[data-ovdiv]'); if (d) { const sel = $('ovwSel') ? $('ovwSel').value : ''; ledF = { q: '', month: sel, division: d.dataset.ovdiv, type: '' }; ledFilter = 'recent'; setMoneyView('led'); return; }
+    const a = e.target.closest('[data-ova]'); if (!a) return;
+    if (a.dataset.ova === 'tax') settingsSheet();
+    else if (a.dataset.ova === 'inv') setMoneyView('inv');
+    else if (a.dataset.ova === 'flags') { ledF = { q: '', month: '', division: '', type: '' }; ledFilter = 'flags'; setMoneyView('led'); }
+  });
+  $('ovwBody').addEventListener('change', (e) => { if (e.target.id === 'ovwSel') { ovwMonth = e.target.value; renderOverview(); } });
 
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
