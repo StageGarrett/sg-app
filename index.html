@@ -352,6 +352,7 @@
 
   /* ---- sheets, toast, fab ---- */
   .li-right.txt{font-family:var(--font);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted)}
+  .card > h2:first-child > span.st-ok::before{background:var(--green)!important;box-shadow:0 0 6px var(--green)!important}.card > h2:first-child > span.st-amb::before{background:var(--amber)!important;box-shadow:0 0 6px var(--amber)!important}.card > h2:first-child > span.st-off::before{background:var(--red)!important;box-shadow:0 0 6px var(--red)!important}
   .sheet-bg{background:rgba(0,0,0,.66);z-index:70}
   .toast{z-index:75}
   .sheet{background:var(--grain),var(--metal);border:1px solid #000;border-top:2px solid var(--accent);padding:18px 18px calc(18px + var(--safe-bot));
@@ -406,7 +407,7 @@
   .key.on .led{background:var(--accent);box-shadow:0 0 8px var(--accent)}
   body.side-td .key.on{background:linear-gradient(180deg,#3a2128,#26161b);color:#ffe1a0}
   body.side-td .key.on .led{width:9px;height:14px;border-radius:0!important;background:var(--bolt) center/contain no-repeat;box-shadow:none;filter:drop-shadow(0 0 5px #E9683A)}
-  .rack-sys{display:grid;grid-template-columns:1fr 1fr;gap:7px}.rack-sys .key{margin:0;font-size:11.5px;padding:11px 10px}
+  .rack-sys{display:grid;grid-template-columns:1fr 1fr;gap:7px}.rack-sys .key.wide{grid-column:1/-1}.rack-sys .key{margin:0;font-size:11.5px;padding:11px 10px}
   .sw2{display:grid;grid-template-columns:1fr 1fr;gap:3px;background:#060708;padding:3px;box-shadow:inset 0 2px 5px #000}
   .sw2 button{display:flex;align-items:center;justify-content:center;gap:7px;padding:12px 4px;border:1px solid #000;cursor:pointer;color:#7d8590;font:700 11px/1 var(--head);text-transform:uppercase;letter-spacing:1.4px;
     background:linear-gradient(180deg,#1d2025,#15171a);box-shadow:inset 0 1px 0 rgba(255,255,255,.05);transition:transform .07s}
@@ -647,7 +648,7 @@
   <div class="rack-sec" id="sideSec" hidden><div class="rack-lbl">Side</div>
     <div class="sw2" id="sideSwitch"><button data-side="sg"><i class="led"></i>Stage Garrett</button><button data-side="td"><i class="led"></i>Twisted Dragon</button></div></div>
   <div class="rack-sec"><div class="rack-lbl">Channels</div><nav id="drawerNav"></nav></div>
-  <div class="rack-sec"><div class="rack-lbl">System</div><div class="rack-sys"><button class="key" id="refreshBtn"><span class="ic">↻</span><span class="lbl">Refresh</span></button><button class="key" id="menuBtn"><span class="ic">⏻</span><span class="lbl">Sign out</span></button></div></div>
+  <div class="rack-sec"><div class="rack-lbl">System</div><div class="rack-sys"><button class="key wide" id="notifBtn"><span class="ic">◉</span><span class="lbl">Notifications</span></button><button class="key" id="refreshBtn"><span class="ic">↻</span><span class="lbl">Refresh</span></button><button class="key" id="menuBtn"><span class="ic">⏻</span><span class="lbl">Sign out</span></button></div></div>
   <div class="rack-foot"><i class="screw"></i><span id="rackUser"></span><i class="screw"></i></div>
 </aside>
 <div id="fx" aria-hidden="true"></div>
@@ -806,6 +807,8 @@
     if (sc && sc.who === session.name) { showsData = sc.data; updateShowDot(); }
     loadMail(true);
     loadHome();
+    if (location.hash) setTimeout(() => pushOpenUrl(location.hash), 0);
+    setTimeout(pushKeepAlive, 4000);
   }
 
   // ================= HOME =================
@@ -5435,6 +5438,166 @@
     if (RM.matches) { tile.classList.add('fx-fade'); setTimeout(then, 300); return; }
     btn.classList.add('slam'); tile.classList.add('fx-out'); setTimeout(then, 600);
   }
+
+  // ================= NOTIFICATIONS (push, Nov 28) =================
+  // Server: {fn:'push', args:[action, ...]} → info | subscribe | unsubscribe | prefs | test | clearLog
+  const PUSH = { info: null, sub: null, busy: false, saveT: null };
+  const pushApi = (...a) => call('push', a);
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const pushStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  function b64uToBytes(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const r = atob(s); return Uint8Array.from(r, (c) => c.charCodeAt(0)); }
+  function pushDevice() {
+    const ua = navigator.userAgent || '';
+    const m = ua.match(/(Pixel [0-9]+[a-zA-Z ]*?)(?:\)| Build|;)/);
+    const phone = m ? m[1].trim() : /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android phone' : /Windows/.test(ua) ? 'Windows computer' : /Mac/.test(ua) ? 'Mac' : 'Device';
+    const br = /EdgA?\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /CriOS|Chrome/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+    return phone + (br ? ' · ' + br : '');
+  }
+  async function pushReg() { if (!pushSupported()) return null; try { return await navigator.serviceWorker.ready; } catch (e) { return null; } }
+  async function pushCurrentSub() { const r = await pushReg(); if (!r) return null; try { return await r.pushManager.getSubscription(); } catch (e) { return null; } }
+  function pushState() {
+    if (!pushSupported()) return { cls: 'off', led: 'NOT SUPPORTED', hint: /iPhone|iPad/.test(navigator.userAgent) && !pushStandalone() ? 'On iPhone, add this app to your home screen first (Share → Add to Home Screen), then open it from there.' : 'This browser can’t receive notifications. Use Chrome on your phone.' };
+    if (Notification.permission === 'denied') return { cls: 'off', led: 'BLOCKED', hint: 'Notifications are blocked for this app in your phone settings. Open Settings → Apps → Stage Garrett (or Chrome) → Notifications and allow them, then come back.' };
+    if (PUSH.sub && PUSH.info && PUSH.info.devices.some((d) => d.mine)) return { cls: 'ok', led: 'RECEIVING', hint: '' };
+    if (PUSH.sub) return { cls: 'amb', led: 'NOT LINKED', hint: 'This phone has permission but isn’t linked to your account yet. Turn it on again.' };
+    return { cls: 'amb', led: 'OFF', hint: 'Turn this on to get Stage Garrett alerts on this phone.' };
+  }
+  async function openNotif() {
+    closeDrawer();
+    openSheet('<div id="nfSheet"><h3>Notifications</h3><div class="empty"><span class="spin" style="display:inline-block;vertical-align:-3px"></span> Loading…</div></div>');
+    try {
+      PUSH.sub = await pushCurrentSub();
+      PUSH.info = await pushApi('info', PUSH.sub ? PUSH.sub.endpoint : '');
+      renderNotif();
+    } catch (e) { if (handleAuthError(e)) return; const s = $('nfSheet'); if (s) s.innerHTML = '<h3>Notifications</h3><div class="err">' + esc(e.message) + '</div><button class="btn ghost" data-nf="close">Close</button>'; }
+  }
+  function renderNotif() {
+    const s = $('nfSheet'); if (!s) return;
+    const I = PUSH.info, st = pushState(), mine = PUSH.sub && I.devices.some((d) => d.mine);
+    const hours = Array.from({ length: 24 }, (_, h) => h);
+    const hl = (h) => (h % 12 || 12) + (h < 12 ? ' am' : ' pm');
+    const sel = (id, v) => '<select id="' + id + '" style="width:auto;margin:0">' + hours.map((h) => '<option value="' + h + '"' + (h === Number(v) ? ' selected' : '') + '>' + hl(h) + '</option>').join('') + '</select>';
+    const sw = (attr, on) => '<label class="av-switch"><input type="checkbox" ' + attr + (on ? ' checked' : '') + '><span></span></label>';
+    let h = '<h3>Notifications</h3>';
+    if (!I.ready) h += '<div class="tw-warn">Notifications aren’t set up on the server yet.</div>';
+    // this phone
+    h += '<div class="card"><h2><span>This phone</span><span class="st-' + st.cls + '">' + esc(st.led) + '</span></h2>' +
+      '<div class="row" style="justify-content:space-between"><div><div class="t" style="font-weight:600">' + esc(pushDevice()) + '</div>' +
+      (st.hint ? '<div class="note" style="margin-top:4px">' + esc(st.hint) + '</div>' : '<div class="note" style="margin-top:4px">Alerts arrive here even when the app is closed.</div>') + '</div></div>' +
+      '<div class="row" style="margin-top:12px;flex-wrap:wrap">' +
+      (mine ? '<button class="btn small" data-nf="test">Send test</button><button class="btn ghost small" data-nf="off">Turn off on this phone</button>'
+        : (pushSupported() && Notification.permission !== 'denied' && I.ready ? '<button class="btn" data-nf="on">Turn on for this phone</button>' : '')) +
+      '</div><div class="err" id="nfErr"></div>';
+    const others = I.devices.filter((d) => !d.mine);
+    if (others.length) h += '<div class="group-h" style="margin-top:14px">Your other devices</div>' + others.map((d) => '<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><div><div>' + esc(d.device) + '</div><div class="note">Linked ' + esc(d.at ? new Date(d.at).toLocaleDateString() : '') + '</div></div><button class="btn ghost small" data-nfrm="' + esc(d.id) + '">Remove</button></div>').join('');
+    h += '</div>';
+    // quiet hours
+    const q = I.quiet || {};
+    h += '<div class="card"><h2>Quiet hours</h2>' +
+      '<div class="row" style="justify-content:space-between"><div>Silence alerts overnight<div class="note">They still arrive, just without sound or vibration.</div></div>' + sw('id="nfQon"', q.on) + '</div>' +
+      '<div class="row" style="margin-top:10px;gap:8px"><span class="note">From</span>' + sel('nfQs', q.start) + '<span class="note">to</span>' + sel('nfQe', q.end) + '</div>' +
+      '<div class="row" style="justify-content:space-between;margin-top:12px"><div>Always ring for urgent alerts<div class="note">Automation failures and show-day alerts</div></div>' + sw('id="nfQa"', q.always !== false) + '</div></div>';
+    // alerts
+    const sides = I.role === 'admin' ? [['sg', 'Stage Garrett'], ['td', 'Twisted Dragon']] : [['td', 'Twisted Dragon']];
+    sides.forEach(([sd, label]) => {
+      const evs = I.events.filter((e) => e.side === sd); if (!evs.length) return;
+      h += '<div class="card"><h2><span>' + esc(label) + ' alerts</span><span>' + evs.filter((e) => e.on).length + '/' + evs.length + '</span></h2>';
+      let g = '';
+      evs.forEach((e) => {
+        if (e.group !== g) { g = e.group; h += '<div class="group-h">' + esc(g) + '</div>'; }
+        h += '<div class="row" style="justify-content:space-between;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)"><div style="min-width:0">' +
+          '<div style="font-weight:600">' + esc(e.label) + (e.loud ? ' <span class="badge amb">Urgent</span>' : '') + '</div><div class="note">' + esc(e.desc) + '</div>' +
+          (e.id === 'gig_late' ? '<div class="row" style="gap:6px;margin-top:6px"><span class="note">After</span><input type="number" id="nfLate" min="1" max="120" value="' + esc(I.params.gig_late_days) + '" style="width:76px;margin:0;padding:6px 8px"><span class="note">days</span></div>' : '') +
+          '</div>' + sw('data-nfev="' + esc(e.id) + '"', e.on) + '</div>';
+      });
+      h += '</div>';
+    });
+    // recent
+    h += '<div class="card"><h2><span>Recent alerts</span><span>' + I.log.length + '</span></h2>' +
+      (I.log.length ? I.log.map((x) => '<div class="task" data-nfgo="' + esc(x.url || '/') + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(x.title) + '</div><div class="m"><span>' + esc(x.body) + '</span></div><div class="note">' + esc(new Date(x.at).toLocaleString()) + '</div></div></div>').join('') +
+        '<button class="btn ghost small" data-nf="clear" style="margin-top:8px">Clear list</button>' : '<div class="empty">Nothing sent yet.</div>') + '</div>';
+    h += '<button class="btn ghost" data-nf="close">Done</button>';
+    s.innerHTML = h;
+  }
+  function pushSavePrefs(part) {
+    clearTimeout(PUSH.saveT);
+    const P = PUSH.pending || {};
+    if (part.on) P.on = Object.assign(P.on || {}, part.on);
+    if (part.quiet) P.quiet = part.quiet;
+    if (part.params) P.params = Object.assign(P.params || {}, part.params);
+    PUSH.pending = P;
+    PUSH.saveT = setTimeout(async () => {
+      const p = PUSH.pending; PUSH.pending = null;
+      try { PUSH.info = await pushApi('prefs', p, PUSH.sub ? PUSH.sub.endpoint : ''); }
+      catch (e) { if (handleAuthError(e)) return; toast('Couldn’t save: ' + e.message); }
+    }, 450);
+  }
+  async function pushTurnOn() {
+    const err = $('nfErr'); if (err) err.textContent = '';
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { PUSH.sub = null; renderNotif(); return; }
+      const reg = await pushReg(); if (!reg) throw new Error('The app’s background worker isn’t running. Reload the app and try again.');
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && PUSH.info.publicKey) {
+        const k = sub.options && sub.options.applicationServerKey;
+        const cur = k ? btoa(String.fromCharCode(...new Uint8Array(k))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : '';
+        if (cur && cur !== PUSH.info.publicKey) { await sub.unsubscribe(); sub = null; }
+      }
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(PUSH.info.publicKey) });
+      PUSH.sub = sub;
+      PUSH.info = await pushApi('subscribe', sub.toJSON(), pushDevice());
+      store.set('sg_push_sync', Date.now());
+      renderNotif(); toast('Notifications on for this phone');
+    } catch (e) { if (handleAuthError(e)) return; const el = $('nfErr'); if (el) el.textContent = e.message; }
+  }
+  async function pushTurnOff() {
+    try {
+      const ep = PUSH.sub ? PUSH.sub.endpoint : '';
+      if (PUSH.sub) { try { await PUSH.sub.unsubscribe(); } catch (e) { } }
+      PUSH.sub = null;
+      PUSH.info = await pushApi('unsubscribe', ep, '');
+      renderNotif(); toast('Notifications off for this phone');
+    } catch (e) { if (handleAuthError(e)) return; toast(e.message); }
+  }
+  $('sheet').addEventListener('click', async (e) => {
+    if (!$('nfSheet')) return;
+    const b = e.target.closest('[data-nf]'), rm = e.target.closest('[data-nfrm]'), go = e.target.closest('[data-nfgo]');
+    if (rm) { try { PUSH.info = await pushApi('unsubscribe', '', rm.dataset.nfrm, PUSH.sub ? PUSH.sub.endpoint : ''); renderNotif(); } catch (er) { toast(er.message); } return; }
+    if (go) { closeSheet(); pushOpenUrl(go.dataset.nfgo); return; }
+    if (!b) return;
+    const a = b.dataset.nf;
+    if (a === 'close') closeSheet();
+    else if (a === 'on') { b.disabled = true; b.innerHTML = '<span class="spin"></span> Turning on…'; await pushTurnOn(); }
+    else if (a === 'off') { b.disabled = true; await pushTurnOff(); }
+    else if (a === 'test') { b.disabled = true; b.innerHTML = '<span class="spin"></span> Sending…'; try { const r = await pushApi('test', PUSH.sub ? PUSH.sub.endpoint : ''); PUSH.info = r.info; toast(r.sent ? 'Test sent. It should pop up in a few seconds.' : 'Nothing was delivered. Try turning it off and on again.'); } catch (er) { toast(er.message); } renderNotif(); }
+    else if (a === 'clear') { try { PUSH.info = await pushApi('clearLog', PUSH.sub ? PUSH.sub.endpoint : ''); renderNotif(); } catch (er) { toast(er.message); } }
+  });
+  $('sheet').addEventListener('change', (e) => {
+    if (!$('nfSheet')) return;
+    const t = e.target;
+    if (t.dataset.nfev) { const ev = PUSH.info.events.find((x) => x.id === t.dataset.nfev); if (ev) ev.on = t.checked; pushSavePrefs({ on: { [t.dataset.nfev]: t.checked } }); }
+    else if (['nfQon', 'nfQs', 'nfQe', 'nfQa'].indexOf(t.id) > -1) pushSavePrefs({ quiet: { on: $('nfQon').checked, start: Number($('nfQs').value), end: Number($('nfQe').value), always: $('nfQa').checked } });
+    else if (t.id === 'nfLate') pushSavePrefs({ params: { gig_late_days: Number(t.value) } });
+  });
+  // Tapping an alert: the service worker opens/focuses the app at '/#<tab>' (or posts it to an open app).
+  const PUSH_TABS = ['home', 'shows', 'band', 'gigs', 'mail', 'cal', 'tasks', 'av'];
+  function pushOpenUrl(u) {
+    const m = String(u || '').match(/#([a-z]+)/); if (!m || PUSH_TABS.indexOf(m[1]) < 0 || !session) return;
+    if (m[1] === 'av') { if (isAdmin()) goTab('av'); } else goTab(m[1]);
+    try { history.replaceState(null, '', location.pathname); } catch (e) { }
+  }
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'sg-open') pushOpenUrl(e.data.url); });
+  // Keep this phone's link fresh (once a day) when notifications are already on.
+  async function pushKeepAlive() {
+    try {
+      if (!session || !pushSupported() || Notification.permission !== 'granted') return;
+      if (Date.now() - (store.get('sg_push_sync') || 0) < 86400000) return;
+      const sub = await pushCurrentSub(); if (!sub) return;
+      await pushApi('subscribe', sub.toJSON(), pushDevice()); store.set('sg_push_sync', Date.now());
+    } catch (e) { /* quiet */ }
+  }
+  $('notifBtn').onclick = openNotif;
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
