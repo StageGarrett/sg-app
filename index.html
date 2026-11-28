@@ -3847,12 +3847,61 @@
       const mailLink = (t) => 'https://mail.google.com/mail/u/?authuser=garrett@twisteddragon.rocks#all/' + encodeURIComponent(t);
       h += resp.length ? '<div class="card">' + resp.map((r) => '<div class="task" style="display:block"><div class="row"><b style="flex:1">' + esc(r.name) + '</b><span class="note">' + esc(r.sentAt) + '</span></div>' +
         '<div class="m"><span>' + esc(r.status) + '</span>' + (r.outcome ? '<b style="color:var(--text)">' + esc(r.outcome) + '</b>' : '') + '<span>' + esc(r.email) + '</span>' + (multi && !sel ? '<span>' + esc(campName(r.cid)) + '</span>' : '') + '</div>' +
+        respNote(r) +
         '<div class="row" style="flex-wrap:wrap;margin-top:6px">' + (r.thread ? '<a class="btn ghost small" style="text-decoration:none" href="' + esc(mailLink(r.thread)) + '" target="_blank" rel="noopener">Open thread</a>' : '') +
-        ['Added', 'Wants files', 'Passed'].map((o) => '<button class="btn small' + (r.outcome === o ? '' : ' ghost') + '" data-cp="outcome" data-id="' + esc(r.id) + '" data-o="' + o + '">' + o + '</button>').join('') + '</div></div>').join('') + '</div>'
+        respButtons(r) + '</div></div>').join('') + '</div>'
         : '<div class="card"><div class="empty">No replies yet. Replies are checked every hour.</div></div>';
     }
     h += '<p class="note">Campaign emails send from garrett@twisteddragon.rocks, one personal email per contact, only when you tap Send approved. Each campaign has its own daily limit in Edit template.</p>';
     el.innerHTML = h;
+  }
+  // Bounces and opt-outs (Nov 28). Bounced: the hourly check sets the contact Inactive in TD - Contacts and logs it
+  // on the Audit tab; Reactivate undoes a temporary bounce. Opted out: Verify shows their reply and every place the
+  // opt-out has to hold, with Confirm / Not an opt-out. Replied: Mark opt-out for a reply the check missed.
+  function respNote(r) {
+    const done = /Contact set Inactive/i.test(r.notes || '');
+    if (r.status === 'Bounced' && /^Reactivated/i.test(r.outcome || '')) return '';
+    if (r.status === 'Bounced') return '<div class="m"><span style="color:' + (done ? '#d9483b' : 'var(--muted)') + '">' + (done ? esc(r.notes) + ' · campaigns skip this address' : 'Contact will be set Inactive at the next hourly check') + '</span></div>';
+    if (r.status === 'Opted out') return '<div class="m">' + (/^Opt-out confirmed/i.test(r.outcome || '') ? '<b style="color:#2e9d5b">✓ Verified by you</b>' : '<b style="color:#d9a43b">Not verified yet</b><span>check the reply and confirm</span>') + '</div>';
+    return '';
+  }
+  function respButtons(r) {
+    const id = esc(r.id);
+    if (r.status === 'Bounced') return /^Reactivated/i.test(r.outcome || '') ? '' : '<button class="btn ghost small" data-cp="reactivate" data-id="' + id + '">Reactivate</button>';
+    if (r.status === 'Opted out') return '<button class="btn small" data-cp="optVerify" data-id="' + id + '">Verify opt-out</button>';
+    return ['Added', 'Wants files', 'Passed'].map((o) => '<button class="btn small' + (r.outcome === o ? '' : ' ghost') + '" data-cp="outcome" data-id="' + id + '" data-o="' + o + '">' + o + '</button>').join('') +
+      (r.status === 'Replied' ? '<button class="btn ghost small" data-cp="optVerify" data-id="' + id + '">Mark opt-out</button>' : '');
+  }
+  function optSheetHtml(x) {
+    const ok = (v) => v ? '<b style="color:#2e9d5b">✓</b>' : '<b style="color:#d9483b">✗</b>';
+    const isOpt = x.status === 'Opted out';
+    let txt = x.reply ? esc(x.reply.text || '(empty reply)') : '';
+    if (x.reply && x.reply.matched) { const m = esc(x.reply.matched); txt = txt.split(m).join('<mark style="background:#d9a43b;color:#111;padding:0 2px">' + m + '</mark>'); }
+    const words = x.reply ? (x.reply.matched ? '<p class="note">Matched opt-out words: <b>“' + esc(x.reply.matched) + '”</b>, found in their own text (quoted email removed).</p>'
+      : '<p class="note" style="color:#d9a43b"><b>No opt-out words in their own text.</b> Read it before confirming.</p>') : '';
+    const rows = [
+      [x.checks.queue, 'Campaign Queue says Opted out', x.status],
+      [x.checks.contact, 'TD - Contacts says Do not contact', x.contact.found ? 'row ' + x.contact.rows.join(', ') + ': ' + x.contact.status : 'not in TD - Contacts'],
+      [x.checks.pending, 'No unsent emails waiting', x.pending ? x.pending + ' waiting' : 'none'],
+      [x.checks.future, 'Future campaigns skip this address', '']
+    ];
+    const all = rows.every((r) => r[0]);
+    return '<div id="cpSheet"><h3>' + (isOpt ? 'Verify opt-out' : 'Mark as opt-out') + '</h3><div class="note">' + esc(x.name) + ' &lt;' + esc(x.email) + '&gt; · ' + esc(campName(x.campaign)) + '</div>' +
+      (x.confirmed ? '<p style="color:#2e9d5b;margin:8px 0"><b>✓ ' + esc(x.outcome) + '</b></p>' : '') +
+      '<label class="f">Their reply' + (x.reply ? ' · ' + esc(x.reply.date) : '') + '</label>' +
+      (x.reply ? '<div class="card" style="white-space:pre-wrap;max-height:220px;overflow:auto;font-size:14px">' + txt + '</div>' + words
+        : '<p class="note">' + (x.replyError ? 'Couldn’t open the email: ' + esc(x.replyError) : 'No reply found in the thread.') + '</p>') +
+      '<label class="f">Where it has to hold</label><div class="card">' + rows.map((r) => '<div class="row" style="gap:8px;margin:4px 0">' + ok(r[0]) + '<span style="flex:1">' + r[1] + '</span><span class="note">' + esc(r[2]) + '</span></div>').join('') + '</div>' +
+      (isOpt ? '<p class="note">' + (all ? 'Every check passes.' : 'Confirm fixes anything marked ✗.') + ' Confirm also writes a line to the Audit tab.</p>' : '<p class="note">Marking sets the queue to Opted out, sets the contact to Do not contact, removes unsent emails, and logs it on the Audit tab.</p>') +
+      '<div class="err" id="cpErr"></div><div class="row" style="flex-wrap:wrap">' +
+      (isOpt ? '<button class="btn" data-cp="optConfirm" data-id="' + esc(x.id) + '">' + (x.confirmed && all ? 'Confirm again' : 'Confirm opt-out') + '</button><button class="btn ghost" data-cp="optReject" data-id="' + esc(x.id) + '">Not an opt-out</button>'
+        : '<button class="btn" data-cp="optMark" data-id="' + esc(x.id) + '">Mark opt-out</button>') +
+      '</div><button class="btn ghost" data-cp="close" style="margin-top:10px">Close</button></div>';
+  }
+  async function campOptSheet(id) {
+    openSheet('<div id="cpSheet"><h3>Checking…</h3><p class="note">Reading the reply and TD - Contacts.</p><button class="btn ghost" data-cp="close">Close</button></div>');
+    try { const x = await call('campOptInfo', [id]); if ($('cpSheet')) openSheet(optSheetHtml(x)); }
+    catch (er) { if (handleAuthError(er)) return; if ($('cpSheet')) openSheet('<div id="cpSheet"><h3>Couldn’t check</h3><p class="err">' + esc(er.message) + '</p><button class="btn ghost" data-cp="close">Close</button></div>'); }
   }
   // Archive (Nov 28): paused or finished campaigns moved out of the way. Read-only; Restore puts one back as Paused.
   function campArchiveHtml(ARCH) {
@@ -3917,6 +3966,9 @@
       if (act === 'new') { campNew(); return; }
       if (act === 'tpl') { campTemplate(id); return; }
       if (act === 'viewTpl') { campViewTemplate(id); return; }
+      if (act === 'optVerify') { campOptSheet(id); return; }
+      if (act === 'reactivate') { if (!twice('Tap Reactivate again: the contact goes back to Contacted and campaigns can email this address again')) return; }
+      if (act === 'optReject') { if (!twice('Tap again: this goes back to Replied and the contact to Responsive')) return; }
       if (act === 'archResp') { campArchOpen = campArchOpen === id ? '' : id; campRender(); return; }
       if (act === 'toggleFills') { const fl = campData.fills || []; const nE = fl.filter((f) => !String(f.value || '').trim()).length; fillsOpen = !(fillsOpen == null ? nE > 0 : fillsOpen); campRender(); return; }
       if (act === 'refresh') { b.disabled = true; await campReload(); return; }
@@ -3948,6 +4000,12 @@
       if (act === 'approve') { await call('campSetRow', [id, { status: 'Approved' }]); await campReload(); return; }
       if (act === 'skip') { const r = campData.batch.find((x) => x.id === id); if (r && r.touch === 'Fresh lead · 1/3') { b.disabled = false; if (!twice('Tap Skip again: this contact won’t be emailed in this campaign')) return; b.disabled = true; }
         await call('campSetRow', [id, { status: 'Skipped' }]); closeSheet(); await campReload(); return; }
+      if (act === 'reactivate') { await call('campReactivate', [id]); toast('Reactivated · contact set back to Contacted'); await campReload(); return; }
+      if (act === 'optConfirm' || act === 'optMark' || act === 'optReject') {
+        const x = await call('campOptSet', [id, act === 'optReject' ? 'reject' : act === 'optMark' ? 'mark' : 'confirm']);
+        toast(act === 'optReject' ? 'Not an opt-out · back to Replied' : 'Opt-out confirmed and enforced');
+        if (act === 'optReject') closeSheet(); else openSheet(optSheetHtml(x));
+        await campReload(); return; }
       if (act === 'outcome') { await call('campSetRow', [id, { outcome: b.dataset.o }]); await campReload(); return; }
       if (act === 'saveRow' || act === 'saveApprove') { const p = { subject: $('cqSubj').value, body: $('cqBody').value }; if (act === 'saveApprove') p.status = 'Approved'; await call('campSetRow', [id, p]); closeSheet(); toast('Saved'); await campReload(); return; }
       if (act === 'saveTpl') { const types = vertPicked(); if (!types.length) { b.disabled = false; return err('Pick at least one vertical.'); }
