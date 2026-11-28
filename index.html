@@ -3793,7 +3793,7 @@
   // campCreate({name,types,copyFrom,cap}) -> {id}  campBuild(cid) -> {added,note}  campBuildAll() -> [{added}]  campTest(cid) -> {to}  campSetStatus(cid,status)  campApproveAll(cid) -> {approved}
   // campSend(cid) / campSendAll() -> {sent,errors,left,paused}  campSaveFills(map) -> {refreshed,kept}  campClear(cid|'') -> {removed}  campReset(cid) -> {removed,added,note}  campSetRow(id,patch)  campSaveTemplate(cid,p) -> {refreshed,kept}
   const CAMP_VERTICALS = ['Radio', 'Press', 'Label', 'Playlisting', 'Festival', 'Booking Agency', 'Management', 'Industry', 'Venue', 'Band', 'Design', 'Email List'];
-  let campData = null, campSelId = '', campView = 'batch', fillsOpen = null;
+  let campData = null, campSelId = '', campView = 'batch', fillsOpen = null, campTab = 'live', campArchOpen = '';
   const TOUCH_ = { 'Fresh lead · 1/3': ['Fresh lead 1/3', '#2e9d5b', '#fff', 'fresh'], 'Retouch · 2/3': ['Retouch 2/3', '#e3a21a', '#1d1a12', 'retouch'], 'Retouch · 3/3': ['Retouch 3/3 · last', '#d9483b', '#fff', 'retouch'],
     'Reply · in conversation': ['Reply', '#3b7fd9', '#fff', 'other'], 'Advance': ['Advance', '#8a5cd6', '#fff', 'other'], 'Other': ['Other', '#6f747c', '#fff', 'other'] };
   const touchOf = (t) => TOUCH_[t] || ['Untagged', 'transparent', 'var(--muted)', 'other'];
@@ -3802,19 +3802,25 @@
     try { campData = await call('campOverview'); } catch (e) { if (handleAuthError(e)) return; campData = campData || { campaigns: [], batch: [], responses: [], types: {}, fills: [] }; campData.err = e.message; }
     if (mailSrc === 'camp') campRender();
   }
-  const campSel = () => (campSelId && campData && campData.campaigns.some((c) => c.id === campSelId)) ? campSelId : '';
+  const campLive = () => (campData ? campData.campaigns.filter((c) => c.status !== 'Archived') : []);
+  const campArch = () => (campData ? campData.campaigns.filter((c) => c.status === 'Archived') : []);
+  const campSel = () => (campSelId && campLive().some((c) => c.id === campSelId)) ? campSelId : '';
   const campName = (id) => { const c = campData && campData.campaigns.find((x) => x.id === id); return c ? c.name : id; };
   function campRender() {
     const el = $('mailList');
     if (!campData) { el.innerHTML = '<div class="card"><div class="empty">Loading campaigns…</div></div>'; campReload(); return; }
-    const C = campData, sel = campSel(), multi = C.campaigns.length > 1, fills = C.fills || [];
+    const C = campData, sel = campSel(), LIVE = campLive(), ARCH = campArch(), multi = LIVE.length > 1, fills = C.fills || [];
+    const liveIds = LIVE.map((c) => c.id);
     const nEmpty = fills.filter((f) => !String(f.value || '').trim()).length, fOpen = fillsOpen == null ? nEmpty > 0 : fillsOpen;
-    let h = (C.err ? '<div class="err">' + esc(C.err) + '</div>' : '') + '<div class="row" style="flex-wrap:wrap;margin:4px 0 8px"><button class="btn small" data-cp="new">New campaign</button>' + (multi ? '<button class="btn ghost small" data-cp="buildAll">Build all active</button>' : '') + '</div>';
+    let h = (C.err ? '<div class="err">' + esc(C.err) + '</div>' : '') +
+      '<div class="seg" id="campTabs"><button data-cptab="live"' + (campTab === 'live' ? ' class="on"' : '') + '>Campaigns (' + LIVE.length + ')</button><button data-cptab="arch"' + (campTab === 'arch' ? ' class="on"' : '') + '>Archive (' + ARCH.length + ')</button></div>';
+    if (campTab === 'arch') { el.innerHTML = h + campArchiveHtml(ARCH); return; }
+    h += '<div class="row" style="flex-wrap:wrap;margin:4px 0 8px"><button class="btn small" data-cp="new">New campaign</button>' + (multi ? '<button class="btn ghost small" data-cp="buildAll">Build all active</button>' : '') + '</div>';
     if (fills.length) h += '<div class="card"><h2 data-cp="toggleFills" style="cursor:pointer"><span>Fill-ins</span><span style="text-transform:none;letter-spacing:0">' + (nEmpty ? '<b style="color:#d9483b">' + nEmpty + ' empty</b>' : 'all filled') + ' · ' + (fOpen ? 'hide' : 'edit') + '</span></h2>' +
       (fOpen ? '<p class="note">Fill a [BRACKET] once and every template and queued email that uses it updates. Add a new one by typing [ANY NAME] in a template.</p>' + fills.map((f) => '<label class="f">[' + esc(f.key) + '] <span class="note">' + esc((f.campaigns || []).join(', ') || 'not in a template yet') + '</span></label><input type="text" class="cfIn" data-key="' + esc(f.key) + '" value="' + esc(f.value) + '" placeholder="Not filled yet" autocomplete="off">').join('') +
         '<button class="btn small" data-cp="saveFills">Save fill-ins</button>' : '') + '</div>';
-    if (multi) h += '<div class="chips"><button class="chip' + (!sel ? ' on' : '') + '" data-cpsel="">All campaigns</button>' + C.campaigns.map((c) => '<button class="chip' + (sel === c.id ? ' on' : '') + '" data-cpsel="' + esc(c.id) + '">' + esc(c.name) + '</button>').join('') + '</div>';
-    const shown = sel ? C.campaigns.filter((c) => c.id === sel) : C.campaigns;
+    if (multi) h += '<div class="chips"><button class="chip' + (!sel ? ' on' : '') + '" data-cpsel="">All campaigns</button>' + LIVE.map((c) => '<button class="chip' + (sel === c.id ? ' on' : '') + '" data-cpsel="' + esc(c.id) + '">' + esc(c.name) + '</button>').join('') + '</div>';
+    const shown = sel ? LIVE.filter((c) => c.id === sel) : LIVE;
     h += shown.map((c) => { const act = c.status === 'Active';
       return '<div class="card"><div class="row"><b style="flex:1">' + esc(c.name) + '</b><span class="badge ' + (act ? 'ok' : '') + '">' + esc(c.status) + '</span></div>' +
         '<div class="note">Targets: <b>' + esc((c.types || []).join(', ') || '—') + '</b></div>' +
@@ -3823,8 +3829,10 @@
         (c.placeholders ? '<div class="note" style="color:#d9483b">Empty fill-ins: ' + esc((c.unfilled || []).map((b) => '[' + b + ']').join(', ')) + '. Fill them in above before sending.</div>' : '') +
         '<div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="btn ghost small" data-cp="build" data-id="' + esc(c.id) + '">Build batch</button><button class="btn ghost small" data-cp="test" data-id="' + esc(c.id) + '">Send test to me</button>' +
         '<button class="btn ghost small" data-cp="status" data-id="' + esc(c.id) + '" data-st="' + (act ? 'Paused' : 'Active') + '">' + (act ? 'Pause' : 'Resume') + '</button><button class="btn ghost small" data-cp="tpl" data-id="' + esc(c.id) + '">Edit template</button>' +
-        '<button class="btn ghost small" data-cp="reset" data-id="' + esc(c.id) + '">Reset batch</button></div></div>'; }).join('') || '<div class="card"><div class="empty">No campaigns yet. Tap New campaign.</div></div>';
-    const batch = C.batch.filter((r) => !sel || r.cid === sel), resp = C.responses.filter((r) => !sel || r.cid === sel), nAppr = batch.filter((r) => r.status === 'Approved').length;
+        '<button class="btn ghost small" data-cp="reset" data-id="' + esc(c.id) + '">Reset batch</button>' +
+        (c.status === 'Paused' || c.status === 'Done' ? '<button class="btn ghost small" data-cp="archive" data-id="' + esc(c.id) + '">Archive</button>' : '') + '</div></div>'; }).join('') ||
+      '<div class="card"><div class="empty">' + (ARCH.length ? 'No live campaigns. Archived ones are under Archive.' : 'No campaigns yet. Tap New campaign.') + '</div></div>';
+    const batch = C.batch.filter((r) => (!sel || r.cid === sel) && liveIds.indexOf(r.cid) > -1), resp = C.responses.filter((r) => (!sel || r.cid === sel) && liveIds.indexOf(r.cid) > -1), nAppr = batch.filter((r) => r.status === 'Approved').length;
     h += '<div class="chips"><button class="chip' + (campView === 'batch' ? ' on' : '') + '" data-cpview="batch">Today’s batch (' + batch.length + ')</button><button class="chip' + (campView === 'resp' ? ' on' : '') + '" data-cpview="resp">Responses (' + resp.length + ')</button></div>';
     if (campView === 'batch') {
       if (batch.length) {
@@ -3845,6 +3853,31 @@
     }
     h += '<p class="note">Campaign emails send from garrett@twisteddragon.rocks, one personal email per contact, only when you tap Send approved. Each campaign has its own daily limit in Edit template.</p>';
     el.innerHTML = h;
+  }
+  // Archive (Nov 28): paused or finished campaigns moved out of the way. Read-only; Restore puts one back as Paused.
+  function campArchiveHtml(ARCH) {
+    if (!ARCH.length) return '<div class="card"><div class="empty">Nothing archived. Paused or finished campaigns get an Archive button on the Campaigns tab.</div></div>';
+    const mailLink = (t) => 'https://mail.google.com/mail/u/?authuser=garrett@twisteddragon.rocks#all/' + encodeURIComponent(t);
+    return '<p class="note">Archived campaigns don’t build or send. Their stats, wording and replies stay here. Restore puts one back on the Campaigns tab as Paused.</p>' + ARCH.map((c) => {
+      const resp = (campData.responses || []).filter((r) => r.cid === c.id), open = campArchOpen === c.id;
+      return '<div class="card"><div class="row"><b style="flex:1">' + esc(c.name) + '</b><span class="badge">Archived</span></div>' +
+        '<div class="note">Targets: <b>' + esc((c.types || []).join(', ') || '—') + '</b></div>' +
+        '<div class="note">' + c.sent + ' sent · ' + c.replied + ' replied · ' + c.optedOut + ' opted out · ' + c.bounced + ' bounced</div>' +
+        '<div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="btn ghost small" data-cp="viewTpl" data-id="' + esc(c.id) + '">View wording</button>' +
+        '<button class="btn ghost small" data-cp="archResp" data-id="' + esc(c.id) + '">' + (open ? 'Hide' : 'Replies') + ' (' + resp.length + ')</button>' +
+        '<button class="btn small" data-cp="restore" data-id="' + esc(c.id) + '">Restore</button></div>' +
+        (open ? (resp.length ? resp.map((r) => '<div class="task" style="display:block"><div class="row"><b style="flex:1">' + esc(r.name) + '</b><span class="note">' + esc(r.sentAt) + '</span></div>' +
+          '<div class="m"><span>' + esc(r.status) + '</span>' + (r.outcome ? '<b style="color:var(--text)">' + esc(r.outcome) + '</b>' : '') + '<span>' + esc(r.email) + '</span></div>' +
+          (r.thread ? '<div class="row" style="margin-top:6px"><a class="btn ghost small" style="text-decoration:none" href="' + esc(mailLink(r.thread)) + '" target="_blank" rel="noopener">Open thread</a></div>' : '') + '</div>').join('')
+          : '<div class="empty" style="margin-top:8px">No replies for this campaign.</div>') : '') + '</div>';
+    }).join('');
+  }
+  function campViewTemplate(cid) {
+    const c = campData.campaigns.find((x) => x.id === cid); if (!c) return;
+    const blk = (l, v) => '<label class="f">' + l + '</label><div class="tw-mail" style="max-height:none">' + esc(v || '—') + '</div>';
+    openSheet('<div id="cpSheet"><h3>' + esc(c.name) + '</h3><p class="note">Archived · read only. Restore it to edit.</p>' +
+      blk('Verticals', (c.types || []).join(', ')) + blk('Subject', c.subject) + blk('Pitch (1/3)', c.b1) + blk('Day ' + c.bump + ' bump (2/3)', c.b2) + blk('Day ' + c.close + ' close (3/3)', c.b3) + blk('Daily limit', String(c.cap)) +
+      '<button class="btn ghost" data-cp="close" style="margin-top:10px">Close</button></div>');
   }
   function vertPicker(picked) {
     const counts = (campData && campData.types) || {}, all = CAMP_VERTICALS.concat(Object.keys(counts).filter((k) => CAMP_VERTICALS.indexOf(k) < 0));
@@ -3883,6 +3916,8 @@
       if (act === 'close') { closeSheet(); return; }
       if (act === 'new') { campNew(); return; }
       if (act === 'tpl') { campTemplate(id); return; }
+      if (act === 'viewTpl') { campViewTemplate(id); return; }
+      if (act === 'archResp') { campArchOpen = campArchOpen === id ? '' : id; campRender(); return; }
       if (act === 'toggleFills') { const fl = campData.fills || []; const nE = fl.filter((f) => !String(f.value || '').trim()).length; fillsOpen = !(fillsOpen == null ? nE > 0 : fillsOpen); campRender(); return; }
       if (act === 'refresh') { b.disabled = true; await campReload(); return; }
       b.disabled = true;
@@ -3891,8 +3926,14 @@
       if (act === 'build') { const r = await call('campBuild', [id]); toast(r.added ? r.added + ' emails queued' : (r.note || 'Nothing new to queue')); await campReload(); return; }
       if (act === 'buildAll') { const r = await call('campBuildAll') || []; const n = r.reduce((s2, x) => s2 + (x.added || 0), 0); toast(r.length ? n + ' emails queued across ' + r.length + ' active campaign' + (r.length === 1 ? '' : 's') : 'No active campaigns'); await campReload(); return; }
       if (act === 'test') { const r = await call('campTest', [id]); toast('Test sent to ' + ((r && r.to) || 'you')); b.disabled = false; return; }
+      if (act === 'archive') {
+        const n = campData.batch.filter((r) => r.cid === id).length; b.disabled = false;
+        if (!twice(n ? 'Tap Archive again: moves it to Archive and clears its ' + n + ' unsent email' + (n === 1 ? '' : 's') : 'Tap Archive again to move it to Archive')) return; b.disabled = true;
+        await call('campSetStatus', [id, 'Archived']); if (campSelId === id) campSelId = ''; toast('Campaign archived'); await campReload(); return;
+      }
+      if (act === 'restore') { await call('campSetStatus', [id, 'Paused']); toast('Restored as Paused'); campTab = 'live'; campSelId = id; await campReload(); return; }
       if (act === 'status') { await call('campSetStatus', [id, b.dataset.st]); toast(b.dataset.st === 'Active' ? 'Campaign resumed' : 'Campaign paused'); await campReload(); return; }
-      if (act === 'approveAll') { const ids = sel ? [sel] : campData.campaigns.map((c) => c.id); let n = 0; for (const x of ids) { const r = await call('campApproveAll', [x]); n += (r && r.approved) || 0; } toast(n + ' approved'); await campReload(); return; }
+      if (act === 'approveAll') { const ids = sel ? [sel] : campLive().map((c) => c.id); let n = 0; for (const x of ids) { const r = await call('campApproveAll', [x]); n += (r && r.approved) || 0; } toast(n + ' approved'); await campReload(); return; }
       if (act === 'send') {
         const n = campData.batch.filter((r) => r.status === 'Approved' && (!sel || r.cid === sel)).length;
         if (!n) { b.disabled = false; toast('Approve some emails first'); return; }
@@ -3916,6 +3957,7 @@
   }
   $('mailList').addEventListener('click', (e) => {
     if (mailSrc !== 'camp') return;
+    const tb = e.target.closest('[data-cptab]'); if (tb) { campTab = tb.dataset.cptab; campRender(); return; }
     const s2 = e.target.closest('[data-cpsel]'); if (s2) { campSelId = s2.dataset.cpsel; campRender(); return; }
     const v = e.target.closest('[data-cpview]'); if (v) { campView = v.dataset.cpview; campRender(); return; }
     const b = e.target.closest('[data-cp]'); if (b) { e.stopPropagation(); campAction(b); return; }
