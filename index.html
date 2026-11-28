@@ -228,7 +228,6 @@
     <div id="homeErr" class="err"></div>
     <div id="content"></div>
     <div class="stale" id="stale"></div>
-    <div style="margin-top:16px"><button class="btn ghost" id="openFull">Open full dashboard</button></div>
   </section>
 
   <!-- STAGE GARRETT AV (Garrett only) -->
@@ -4997,7 +4996,6 @@
   $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
   $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : tab === 'av' ? loadAV() : loadHome());
   $('menuBtn').onclick = () => { if (confirm('Sign out on this phone?')) signOut(); };
-  $('openFull').onclick = () => { window.open(API_URL + '?k=' + encodeURIComponent(session.key), '_blank'); };
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => goTab(b.dataset.tab); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : tab === 'av' ? loadAV() : loadHome()); });
 
