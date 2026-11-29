@@ -111,6 +111,9 @@
   .sheet{background:var(--card);border-top-left-radius:18px;border-top-right-radius:18px;width:100%;max-width:560px;max-height:90vh;overflow:auto;
     padding:16px 16px calc(16px + var(--safe-bot));border:1px solid var(--line)}
   .sheet h3{margin:0 0 8px;font-size:18px}
+  .ct-doc{background:#fff;color:#111;font-family:Georgia,serif;font-size:14px;line-height:1.45;padding:16px;border-radius:4px;max-height:60vh;overflow:auto}
+  .ct-doc h1{font-size:20px;margin:0 0 2px;font-family:Georgia,serif;text-transform:none;letter-spacing:0;color:#111}.ct-doc h2{font-size:14px;margin:12px 0 2px;font-family:Georgia,serif;text-transform:none;letter-spacing:0;color:#111}
+  .ct-doc .meta{color:#555;font-size:12px}.ct-doc .sig{display:flex;gap:16px;margin-top:20px}.ct-doc .sig>div{flex:1}.ct-doc .sig img{height:48px}.ct-doc .line{border-top:1px solid #333;font-size:12px;padding-top:3px}
   .stabs{display:flex;gap:6px;overflow-x:auto;margin:10px 0 6px}
   .stabs button{flex:none;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:10px;padding:6px 9px;font-size:13px;cursor:pointer;font-weight:600}
   .stabs button.on{background:var(--text);color:#111;border-color:var(--text)}
@@ -516,6 +519,7 @@
       <button data-v="ovw">Overview</button>
       <button data-v="gigs" class="on">Gigs</button>
       <button data-v="inv">Invoices</button>
+      <button data-v="con">Contracts</button>
       <button data-v="led">Ledger</button>
       <button data-v="tax">Tax</button>
     </div>
@@ -533,6 +537,11 @@
       <div id="ledFilters"></div>
       <div id="ledErr" class="err"></div>
       <div id="ledList"></div>
+    </div>
+    <div id="conView" hidden>
+      <div class="chips" id="conChips"></div>
+      <div id="conErr" class="err"></div>
+      <div id="conList"></div>
     </div>
     <div id="invView" hidden>
       <div class="chips" id="invChips"></div>
@@ -782,7 +791,7 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(HCACHE_TD); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; relData = null; ctData = null; campData = null; scanData = null; admData = null; remData = null; clItems = null; infoData = null; Object.keys(RV).forEach((k) => { delete RV[k]; clearTimeout(RVT[k]); }); session = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    store.del(STORE); store.del(CACHE); store.del(HCACHE_TD); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; relData = null; ctData = null; campData = null; scanData = null; admData = null; remData = null; clItems = null; infoData = null; Object.keys(RV).forEach((k) => { delete RV[k]; clearTimeout(RVT[k]); }); session = null; conData = null; mailData = null; calData = null; tasksData = null; gigsData = null;
     $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
@@ -1012,6 +1021,7 @@
       (g.status !== 'Paid' && !(g.status === 'Upcoming' || g.status === 'Today') ? '<button class="btn" id="gPay">' + ((g.payments || []).length ? 'Record another payment' : 'Record payment') + '</button>' : '') +
       '<button class="btn ghost" id="gEdit">Edit details</button></div>' +
       (!g.invoice ? '<button class="btn ghost" id="gInv" style="margin-bottom:8px">Make invoice from this gig</button>' : '') +
+      '<button class="btn ghost" id="gCon" style="margin-bottom:8px">Make contract from this gig</button>' +
       '<div id="gForm"></div><div class="err" id="gErr"></div>' +
       (g.onCal === 'No' ? '<p class="note neg">Removed from your calendar</p>' : '') +
       (g.paidDate ? '<p class="note">Date paid: ' + esc(dL(g.paidDate)) + (g.datePaid ? '' : ' (Ledger date)') + '</p>' : '') +
@@ -1022,6 +1032,7 @@
     if ($('gPay')) $('gPay').onclick = () => payForm(g);
     $('gEdit').onclick = () => editForm(g);
     if ($('gInv')) $('gInv').onclick = () => invoiceForm(null, g);
+    if ($('gCon')) $('gCon').onclick = () => conStart({ gig: g.id });
   }
 
   function payForm(g) {
@@ -1119,7 +1130,7 @@
 
   $('gigList').addEventListener('click', (e) => { const r = e.target.closest('[data-gig]'); if (r) openGig(r.dataset.gig); });
   $('gigChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; gigFilter = c.dataset.f; renderGigs(); });
-  $('addGig').onclick = () => (moneyView === 'inv' ? invoiceForm(null, null) : moneyView === 'led' ? ledgerForm() : moneyView === 'tax' ? setAsideForm() : openAddGig());
+  $('addGig').onclick = () => (moneyView === 'con' ? conStart({}) : moneyView === 'inv' ? invoiceForm(null, null) : moneyView === 'led' ? ledgerForm() : moneyView === 'tax' ? setAsideForm() : openAddGig());
 
   // ================= INVOICES (admin, inside the Gigs tab) =================
   // getInvoices -> [{number, date, division, client, contact, address, emailPhone, venue, location, eventDate,
@@ -1133,12 +1144,13 @@
   function setMoneyView(v) {
     moneyView = v;
     $('moneySeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv'; $('ledView').hidden = v !== 'led'; $('taxView').hidden = v !== 'tax'; $('ovwView').hidden = v !== 'ovw';
-    $('gigsTitle').textContent = v === 'inv' ? 'Invoices' : v === 'led' ? 'Ledger' : v === 'tax' ? 'Tax Center' : v === 'ovw' ? 'Money' : 'Gigs';
+    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv'; $('ledView').hidden = v !== 'led'; $('taxView').hidden = v !== 'tax'; $('ovwView').hidden = v !== 'ovw'; $('conView').hidden = v !== 'con';
+    $('gigsTitle').textContent = v === 'con' ? 'Contracts' : v === 'inv' ? 'Invoices' : v === 'led' ? 'Ledger' : v === 'tax' ? 'Tax Center' : v === 'ovw' ? 'Money' : 'Gigs';
     $('addGig').hidden = v === 'ovw' || tab !== 'gigs';
     if (v === 'ovw') loadOverview();
     if (v === 'tax') loadTax();
     if (v === 'inv') loadInvoices();
+    if (v === 'con') loadContracts();
     if (v === 'led') loadLedger();
   }
   $('moneySeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMoneyView(b.dataset.v); });
@@ -1187,8 +1199,10 @@
       '<div class="row" style="margin-top:10px"><button class="btn ghost" id="iPdf">' + (i.pdf ? 'Open PDF' : 'Make PDF') + '</button>' +
       (open && i.status !== 'Sent' ? '<button class="btn ghost" id="iSent">Mark sent</button>' : '') + '</div>' +
       (open ? '<div class="row" style="margin-top:8px"><button class="btn" id="iPaid">Mark paid</button><button class="btn ghost" id="iVoid">Void</button></div>' : '') +
+      (i.status !== 'Void' ? '<button class="btn ghost" id="iCon" style="margin-top:8px">Make contract from this invoice</button>' : '') +
       '<div id="iForm"></div><button class="btn ghost" id="iClose" style="margin-top:10px">Close</button>');
     $('iClose').onclick = closeSheet;
+    if ($('iCon')) $('iCon').onclick = () => conStart({ invoice: i.number });
     $('iPdf').onclick = async () => {
       if (i.pdf) { window.open(i.pdf, '_blank'); return; }
       const b = $('iPdf'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
@@ -1267,6 +1281,299 @@
         if (gig && number) { try { await call('setGigInvoice', [gig.id, number]); } catch (e) { /* link can be set on the dashboard */ } }
         closeSheet(); toast('Invoice ' + (number || '') + ' saved'); setMoneyView('inv'); loadInvoices(); if (gig) loadGigs();
       } catch (e) { if (handleAuthError(e)) return; $('ivErr').textContent = e.message; b.disabled = false; b.textContent = 'Save invoice'; }
+    };
+  }
+
+  // ================= CONTRACTS (admin, inside the Money tab) =================
+  // getContractSetup -> {library:[{id,g,title,core,mode,f:[{k,l,t,d,o}],text}], settings:{divisions:{key:{clauses,values}}, presets, signer, methods, hasSig}, contracts:[...], divisions}
+  // contractDraft(src {invoice|gig|show|division,preset}) -> draft {division, client, email, clauses, values, missing}
+  // saveContract(c) -> contract   contractPreview(number) -> {html, missing}   contractPdf(number) -> url
+  // sendContract(number, {email, message}) -> {sent, to, expires}   voidContract(number)   saveContractSettings(s)
+  let conData = null;
+  let conFilter = 'draft';
+  const conOut = (c) => c.status === 'Sent' || c.status === 'Viewed';
+  const conPresets = (div) => (conData && conData.settings.presets && conData.settings.presets[div]) || null;
+  const conPreset = (c) => { const p = conPresets(c.division); return p && c.values && c.values.preset ? p[c.values.preset] || null : null; };
+  const conMode = (c) => { const p = conPreset(c); return p ? p.mode : 'services'; };
+  const conBadge = (s) => '<span class="badge ' + (s === 'Signed' ? 'st' : s === 'Void' ? 'over' : '') + '">' + esc(s === 'Sent' ? 'Out for signature' : s === 'Viewed' ? 'Viewed by client' : s || 'Draft') + '</span>';
+
+  async function loadContracts() {
+    $('conErr').textContent = '';
+    if (conData) renderContracts(); else $('conList').innerHTML = '<div class="empty">Loading…</div>';
+    try { conData = await call('getContractSetup'); renderContracts(); }
+    catch (e) { if (handleAuthError(e)) return; $('conErr').textContent = e.message; }
+  }
+  async function conEnsure() { if (!conData) conData = await call('getContractSetup'); return conData; }
+
+  function renderContracts() {
+    const all = (conData.contracts || []).slice().sort((a, b) => String(b.number).localeCompare(String(a.number)));
+    const chips = [['draft', 'Drafts'], ['out', 'Out for signature'], ['signed', 'Signed'], ['all', 'All']];
+    $('conChips').innerHTML = chips.map(([k, l]) => '<button class="chip' + (k === conFilter ? ' on' : '') + '" data-f="' + k + '">' + l + '</button>').join('');
+    const list = conFilter === 'draft' ? all.filter((c) => c.status === 'Draft') : conFilter === 'out' ? all.filter(conOut) : conFilter === 'signed' ? all.filter((c) => c.status === 'Signed') : all;
+    $('conList').innerHTML =
+      '<div class="card"><h2><span>Contracts</span><span>' + all.filter(conOut).length + ' out</span></h2>' +
+      '<div class="row"><button class="btn" id="conNew">New contract</button><button class="btn ghost" id="conSet">⚙ Contract settings</button></div>' +
+      (conData.settings.hasSig ? '' : '<p class="note">Save your signature in Contract settings before sending.</p>') + '</div>' +
+      card(chips.find((c) => c[0] === conFilter)[1], list.length, list.length ? list.map((c) =>
+        '<div class="task" data-con="' + esc(c.number) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(c.number) + ' · ' + esc(c.client || '(no client yet)') + '</div>' +
+        '<div class="m">' + conBadge(c.status) + '<span>' + esc(c.division || '') + '</span>' + (c.invoice ? '<span>' + esc(c.invoice) + '</span>' : '') +
+        (c.values && c.values.eventDate ? '<span>' + esc(dayLabel(toDate(c.values.eventDate)) || c.values.eventDate) + '</span>' : '') + '</div></div></div>').join('') : '<div class="empty">No contracts here.</div>');
+    $('conNew').onclick = () => conStart({});
+    $('conSet').onclick = conSettings;
+  }
+  $('conChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; conFilter = c.dataset.f; renderContracts(); });
+  $('conList').addEventListener('click', (e) => { const r = e.target.closest('[data-con]'); if (r) openContract(r.dataset.con); });
+
+  // ----- start: pick division / contract type, then draft from the server -----
+  async function conStart(src) {
+    try { await conEnsure(); } catch (e) { if (handleAuthError(e)) return; toast(e.message); return; }
+    const divs = conData.divisions || [];
+    const needDiv = !src.invoice && !src.gig && !src.show;
+    const presetFor = (d) => conPresets(d);
+    const askType = (d) => !!presetFor(d);
+    const pickHtml = (d) => { const p = presetFor(d); return p ? '<label class="f">Contract type</label><select id="cnType">' + Object.keys(p).map((k) => '<option value="' + esc(k) + '">' + esc(p[k].label) + '</option>').join('') + '</select>' : ''; };
+    const fromLabel = src.invoice ? 'From invoice ' + src.invoice : src.gig ? 'From a gig' : src.show ? 'From the show on ' + src.show : '';
+    // Server decides the division for invoice/gig/show; ask the type only when that division has types.
+    if (!needDiv) {
+      let d0 = '';
+      if (src.invoice) { const i = (invData || []).find((x) => String(x.number) === String(src.invoice)); d0 = i ? i.division : ''; }
+      if (src.gig) { const g = gigsData && gigsData.gigs.find((x) => String(x.id) === String(src.gig)); d0 = (g && g.division) || 'SG Productions'; }
+      if (src.show) d0 = 'Twisted Dragon';
+      if (!askType(d0)) return conDraft(src);
+      openSheet('<h3>New contract</h3><p class="sub">' + esc(fromLabel) + ' · ' + esc(d0) + '</p>' + pickHtml(d0) +
+        '<div class="err" id="cnErr"></div><div class="row" style="margin-top:12px"><button class="btn ghost" id="cnX">Cancel</button><button class="btn" id="cnGo">Next</button></div>');
+      $('cnX').onclick = closeSheet;
+      $('cnGo').onclick = () => conDraft(Object.assign({}, src, { preset: $('cnType').value }));
+      return;
+    }
+    openSheet('<h3>New contract</h3><p class="sub">Or start one from an invoice, gig or show to fill most of it in.</p>' +
+      '<label class="f">Division</label><select id="cnDiv">' + divs.map((d) => opt(d, 'SG Productions')).join('') + '</select><div id="cnTypeW"></div>' +
+      '<div class="err" id="cnErr"></div><div class="row" style="margin-top:12px"><button class="btn ghost" id="cnX">Cancel</button><button class="btn" id="cnGo">Next</button></div>');
+    const typeW = () => { $('cnTypeW').innerHTML = pickHtml($('cnDiv').value); };
+    $('cnDiv').onchange = typeW; typeW();
+    $('cnX').onclick = closeSheet;
+    $('cnGo').onclick = () => conDraft({ division: $('cnDiv').value, preset: $('cnType') ? $('cnType').value : '' });
+  }
+  async function conDraft(src) {
+    if ($('cnGo')) { $('cnGo').disabled = true; $('cnGo').innerHTML = '<span class="spin"></span>'; }
+    try { const d = await call('contractDraft', [src]); conForm(d); }
+    catch (e) {
+      if (handleAuthError(e)) return;
+      if ($('cnErr')) { $('cnErr').textContent = e.message; $('cnGo').disabled = false; $('cnGo').textContent = 'Next'; } else toast(e.message);
+    }
+  }
+
+  // ----- the checklist + questions form -----
+  function conForm(c) {
+    const lib = conData.library, mode = conMode(c), pr = conPreset(c);
+    const vals = Object.assign({}, c.values || {});
+    let on = new Set(c.clauses || []);
+    const groups = [];
+    lib.filter((x) => !x.core).forEach((x) => { let g = groups.find((y) => y.g === x.g); if (!g) groups.push(g = { g: x.g, items: [] }); g.items.push(x); });
+    const coreList = lib.filter((x) => x.core && (!x.mode || x.mode === mode));
+    const fieldHtml = (f, miss) => {
+      const v = vals[f.k] == null ? '' : vals[f.k];
+      const lab = '<label class="f">' + esc(f.l) + (f.o ? ' <span class="note">(optional)</span>' : '') + (miss ? ' <span style="color:var(--red)">● needed</span>' : '') + '</label>';
+      if (f.t === 'long') return lab + '<textarea data-ck="' + esc(f.k) + '">' + esc(v) + '</textarea>';
+      const type = f.t === 'date' ? 'date' : f.t === 'time' ? 'time' : 'text';
+      const im = f.t === 'number' || f.t === 'money' ? ' inputmode="decimal"' : '';
+      return lab + '<input type="' + type + '"' + im + ' data-ck="' + esc(f.k) + '" value="' + esc(v) + '">';
+    };
+    const isMiss = (f) => !f.o && (vals[f.k] === undefined || vals[f.k] === '');
+    const readVals = () => document.querySelectorAll('[data-ck]').forEach((el) => { vals[el.dataset.ck] = el.value.trim(); });
+    const hasItems = (() => { try { return JSON.parse(vals.items || '[]').length > 0; } catch (e) { return false; } })();
+    const drawFields = () => {
+      const seen = new Set(); let h = '';
+      const block = (title, fs) => { const list = fs.filter((f) => !seen.has(f.k)); list.forEach((f) => seen.add(f.k)); if (list.length) h += '<div class="card" style="margin:10px 0"><h2><span>' + esc(title) + '</span></h2>' + list.map((f) => fieldHtml(f, isMiss(f))).join('') + '</div>'; };
+      coreList.forEach((x) => block(x.title, x.f || []));
+      lib.filter((x) => !x.core && on.has(x.id)).forEach((x) => block(x.title, x.f || []));
+      $('cfFields').innerHTML = h || '<p class="note">Nothing else to fill in.</p>';
+    };
+    const who = mode === 'promoter' ? 'Artist' : 'Client';
+    openSheet('<h3>' + (c.number ? 'Edit ' + esc(c.number) : 'New contract') + '</h3>' +
+      '<p class="sub">' + esc([c.division, pr && pr.label, c.invoice ? 'Invoice ' + c.invoice : ''].filter(Boolean).join(' · ')) + '</p>' +
+      (mode === 'promoter' ? '' : '<label class="f">' + who + ' legal name <span id="cfNameMiss"></span></label><input type="text" id="cfClient" value="' + esc(vals.clientLegal || c.client || '') + '">' +
+        '<label class="f">Contact person</label><input type="text" id="cfContact" value="' + esc(vals.clientContact || '') + '">' +
+        '<label class="f">' + who + ' address <span class="note">(optional)</span></label><input type="text" id="cfAddr" value="' + esc(vals.clientAddr || '') + '">') +
+      '<label class="f">' + who + ' email (where the signing link goes)</label><input type="email" id="cfEmail" value="' + esc(c.email || '') + '">' +
+      (hasItems ? '<p class="note">Price comes from the invoice lines: ' + money(vals.total) + '.</p>' :
+        '<label class="f">' + (mode === 'promoter' ? 'Guarantee to the artist' : 'Total fee') + '</label><input type="text" inputmode="decimal" id="cfTotal" value="' + esc(vals.total || '') + '">') +
+      (mode === 'promoter' ? '' : '<div class="row"><div style="flex:1"><label class="f">Deposit amount <span class="note">(blank = use deposit %)</span></label><input type="text" inputmode="decimal" id="cfDep" value="' + esc(vals.depositAmt || '') + '"></div>' +
+        '<div style="flex:1"><label class="f">Balance due</label><select id="cfTerms">' + ['Due on receipt', 'Due at settlement', 'Net 14', 'Net 30'].map((t) => opt(t, vals.terms || 'Due on receipt')).join('') + '</select></div></div>') +
+      '<h3 style="margin-top:18px">Clauses</h3><p class="note">Ticked from your ' + esc(c.division) + ' defaults. Tick or untick for this contract.</p>' +
+      groups.map((g) => '<div class="card" style="margin:8px 0"><h2><span>' + esc(g.g) + '</span><span>' + g.items.filter((x) => on.has(x.id)).length + '</span></h2>' +
+        g.items.map((x) => '<label class="chk" style="display:flex;gap:10px;align-items:flex-start;padding:6px 0"><input type="checkbox" data-cl="' + esc(x.id) + '"' + (on.has(x.id) ? ' checked' : '') + ' style="width:auto;margin-top:3px"><span>' + esc(x.title) + '</span></label>').join('') + '</div>').join('') +
+      '<h3 style="margin-top:18px">Details</h3><div id="cfFields"></div>' +
+      '<label class="f">Additional terms <span class="note">(optional, added as the last section)</span></label><textarea id="cfExtra">' + esc(vals.extra || '') + '</textarea>' +
+      '<div class="err" id="cfErr"></div>' +
+      '<div class="row" style="margin-top:10px"><button class="btn ghost" id="cfX">Cancel</button><button class="btn" id="cfSave">Save &amp; preview</button></div>');
+    drawFields();
+    document.querySelectorAll('[data-cl]').forEach((cb) => { cb.onchange = () => { readVals(); if (cb.checked) on.add(cb.dataset.cl); else on.delete(cb.dataset.cl); drawFields(); }; });
+    $('cfX').onclick = closeSheet;
+    $('cfSave').onclick = async () => {
+      readVals();
+      if ($('cfClient')) { vals.clientLegal = $('cfClient').value.trim(); vals.clientContact = $('cfContact').value.trim(); vals.clientAddr = $('cfAddr').value.trim(); }
+      if ($('cfTotal')) vals.total = $('cfTotal').value.replace(/[$,]/g, '').trim();
+      if ($('cfDep')) vals.depositAmt = $('cfDep').value.replace(/[$,]/g, '').trim();
+      if ($('cfTerms')) vals.terms = $('cfTerms').value;
+      vals.extra = $('cfExtra').value.trim();
+      const out = { number: c.number || '', division: c.division, invoice: c.invoice || '', gig: c.gig || '', show: c.show || '', email: $('cfEmail').value.trim(),
+        clauses: [...on], values: vals, notes: c.notes || '' };
+      if (mode !== 'promoter' && !vals.clientLegal) { $('cfErr').textContent = 'Add the client’s legal name.'; return; }
+      if (mode === 'promoter' && !vals.artistLegal) { $('cfErr').textContent = 'Add the artist name (Parties).'; return; }
+      const b = $('cfSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Saving…';
+      try {
+        const saved = await call('saveContract', [out]);
+        conData = null; conEnsure().then(() => { if (moneyView === 'con') renderContracts(); }).catch(() => {});
+        conPreview(saved.number, saved);
+      } catch (e) { if (handleAuthError(e)) return; $('cfErr').textContent = e.message; b.disabled = false; b.textContent = 'Save & preview'; }
+    };
+  }
+
+  // ----- preview -----
+  async function conPreview(number, c) {
+    openSheet('<h3>' + esc(number) + '</h3><div id="cpBody"><div class="empty">Building preview…</div></div>');
+    try {
+      const p = await call('contractPreview', [number]);
+      const miss = (p.missing || []).filter((k) => k !== 'email');
+      $('cpBody').innerHTML = (miss.length ? '<p class="err">Still blank: ' + esc(miss.join(', ')) + '. They show as ______ and must be filled before sending.</p>' : '') +
+        '<div class="ct-doc">' + p.html + '</div>' +
+        '<div class="row" style="margin-top:10px"><button class="btn ghost" id="cpEdit">Edit</button><button class="btn" id="cpDone">Done</button></div>';
+      $('cpDone').onclick = () => openContract(number);
+      $('cpEdit').onclick = async () => { await conEnsure(); const x = (conData.contracts || []).find((y) => y.number === number) || c; if (x) conForm(x); };
+    } catch (e) { if (handleAuthError(e)) return; $('cpBody').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+  }
+
+  // ----- one contract -----
+  async function openContract(number) {
+    try { await conEnsure(); } catch (e) { if (handleAuthError(e)) return; toast(e.message); return; }
+    const c = (conData.contracts || []).find((x) => x.number === number);
+    if (!c) { conData = null; loadContracts(); closeSheet(); return; }
+    const draft = c.status === 'Draft', out = conOut(c);
+    const audit = (c.audit || []).filter((a) => a.what !== 'pdf').slice(-8).reverse().map((a) =>
+      li(a.what.charAt(0).toUpperCase() + a.what.slice(1) + (a.name ? ' by ' + a.name : '') + (a.email ? ' → ' + a.email : ''), new Date(a.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), '', '')).join('');
+    const pr = conPreset(c);
+    openSheet('<h3>' + esc(c.number) + '</h3>' +
+      '<div class="sub">' + esc([c.client, c.division, pr && pr.label].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="m" style="margin:8px 0">' + conBadge(c.status) + (c.invoice ? ' <span class="badge">' + esc(c.invoice) + '</span>' : '') + '</div>' +
+      (c.email ? '<div class="note">Client email: ' + esc(c.email) + '</div>' : '') +
+      '<div class="err" id="ocErr"></div>' +
+      '<div class="row" style="margin-top:10px"><button class="btn ghost" id="ocPrev">Preview</button>' + (draft ? '<button class="btn ghost" id="ocEdit">Edit</button>' : '') +
+      '<button class="btn ghost" id="ocPdf">' + (c.signedPdf ? 'Signed PDF' : c.pdf ? 'Open PDF' : 'Make PDF') + '</button></div>' +
+      (draft || out ? '<div class="row" style="margin-top:8px"><button class="btn" id="ocSend">' + (out ? 'Resend signing link' : 'Send for signature') + '</button><button class="btn ghost" id="ocVoid">Void</button></div>' : '') +
+      '<div id="ocForm"></div>' +
+      (audit ? '<h3 style="margin-top:16px">History</h3><ul class="list">' + audit + '</ul>' : '') +
+      '<button class="btn ghost" id="ocClose" style="margin-top:10px">Close</button>');
+    $('ocClose').onclick = closeSheet;
+    $('ocPrev').onclick = () => conPreview(c.number, c);
+    if ($('ocEdit')) $('ocEdit').onclick = () => conForm(c);
+    $('ocPdf').onclick = async () => {
+      if (c.signedPdf) { window.open(c.signedPdf, '_blank'); return; }
+      if (c.pdf) { window.open(c.pdf, '_blank'); return; }
+      const b = $('ocPdf'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try { const url = await call('contractPdf', [c.number]); c.pdf = url; b.disabled = false; b.textContent = 'Open PDF'; if (url) window.open(url, '_blank'); }
+      catch (e) { if (handleAuthError(e)) return; $('ocErr').textContent = e.message; b.disabled = false; b.textContent = 'Make PDF'; }
+    };
+    if ($('ocVoid')) $('ocVoid').onclick = () => {
+      const b = $('ocVoid');
+      if (!b.dataset.arm) { b.dataset.arm = '1'; b.textContent = 'Tap again to void'; setTimeout(() => { if (b.isConnected) { delete b.dataset.arm; b.textContent = 'Void'; } }, 4000); return; }
+      call('voidContract', [c.number]).then(() => { toast('Contract voided'); conData = null; closeSheet(); loadContracts(); })
+        .catch((e) => { if (!handleAuthError(e)) $('ocErr').textContent = e.message; });
+    };
+    if ($('ocSend')) $('ocSend').onclick = () => {
+      $('ocForm').innerHTML = '<div class="card" style="margin-top:10px"><h2><span>Send for signature</span></h2>' +
+        '<label class="f">Client email</label><input type="email" id="osEmail" value="' + esc(c.email || '') + '">' +
+        '<label class="f">Message <span class="note">(optional, goes above the link)</span></label><textarea id="osMsg"></textarea>' +
+        '<p class="note">Your saved signature goes on as you send. The link works for 30 days and only once.' + (out ? ' Resending cancels the old link.' : '') + '</p>' +
+        '<button class="btn" id="osGo">Send</button></div>';
+      $('osGo').onclick = async () => {
+        const b = $('osGo');
+        if (!b.dataset.arm) { b.dataset.arm = '1'; b.textContent = 'Tap again to send to ' + ($('osEmail').value.trim() || '?'); setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.arm; b.textContent = 'Send'; } }, 5000); return; }
+        b.disabled = true; b.innerHTML = '<span class="spin"></span> Sending…';
+        try {
+          const r = await call('sendContract', [c.number, { email: $('osEmail').value.trim(), message: $('osMsg').value.trim() }]);
+          toast('Signing link sent to ' + (r && r.to ? r.to : 'the client')); conData = null; closeSheet(); loadContracts();
+        } catch (e) { if (handleAuthError(e)) return; $('ocErr').textContent = e.message; b.disabled = false; delete b.dataset.arm; b.textContent = 'Send'; }
+      };
+    };
+  }
+
+  // ----- settings: division defaults, signer, signature -----
+  async function conSettings() {
+    try { await conEnsure(); } catch (e) { if (handleAuthError(e)) return; toast(e.message); return; }
+    const st = JSON.parse(JSON.stringify(conData.settings));
+    const keys = Object.keys(st.divisions).sort((a, b) => a.localeCompare(b));
+    const label = (k) => { const [d, p] = k.split('|'); return p && st.presets[d] && st.presets[d][p] ? d + ' — ' + st.presets[d][p].label : d; };
+    let cur = keys.find((k) => k.indexOf('SG Productions|') === 0) || keys[0];
+    const lib = conData.library;
+    openSheet('<h3>Contract settings</h3><p class="sub">Defaults for each division and contract type. Every new contract starts from these.</p>' +
+      '<label class="f">Division / type</label><select id="csDiv">' + keys.map((k) => '<option value="' + esc(k) + '"' + (k === cur ? ' selected' : '') + '>' + esc(label(k)) + '</option>').join('') + '</select>' +
+      '<div id="csBody"></div>' +
+      '<h3 style="margin-top:18px">Signer</h3><div class="row"><div style="flex:1"><label class="f">Name</label><input type="text" id="csName" value="' + esc(st.signer.name || '') + '"></div>' +
+      '<div style="flex:1"><label class="f">Title</label><input type="text" id="csTitle" value="' + esc(st.signer.title || '') + '"></div></div>' +
+      '<label class="f">Payment methods (shown in every contract)</label><input type="text" id="csMethods" value="' + esc(st.methods || '') + '">' +
+      '<h3 style="margin-top:18px">Your signature ' + (st.hasSig ? '<span class="note">(saved — draw to replace)</span>' : '') + '</h3>' +
+      '<canvas id="csSig" style="width:100%;height:140px;background:#fff;border-radius:6px;touch-action:none;display:block"></canvas>' +
+      '<button class="btn ghost small" id="csSigClear" style="margin-top:6px">Clear drawing</button>' +
+      '<div class="err" id="csErr"></div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn ghost" id="csX">Cancel</button><button class="btn" id="csSave">Save settings</button></div>');
+    const readCur = () => {
+      const d = st.divisions[cur]; if (!d) return;
+      d.clauses = [...document.querySelectorAll('[data-csl]')].filter((x) => x.checked).map((x) => x.dataset.csl);
+      document.querySelectorAll('[data-csv]').forEach((el) => { if (el.value.trim() !== '') d.values[el.dataset.csv] = el.value.trim(); else delete d.values[el.dataset.csv]; });
+    };
+    const draw = () => {
+      const d = st.divisions[cur], on = new Set(d.clauses || []);
+      const groups = [];
+      lib.filter((x) => !x.core).forEach((x) => { let g = groups.find((y) => y.g === x.g); if (!g) groups.push(g = { g: x.g, items: [] }); g.items.push(x); });
+      const fields = []; const seen = new Set();
+      lib.filter((x) => !x.core && on.has(x.id)).forEach((x) => (x.f || []).forEach((f) => { if (!seen.has(f.k)) { seen.add(f.k); fields.push(f); } }));
+      $('csBody').innerHTML = groups.map((g) => '<div class="card" style="margin:8px 0"><h2><span>' + esc(g.g) + '</span><span>' + g.items.filter((x) => on.has(x.id)).length + '</span></h2>' +
+        g.items.map((x) => '<label style="display:flex;gap:10px;align-items:flex-start;padding:6px 0"><input type="checkbox" data-csl="' + esc(x.id) + '"' + (on.has(x.id) ? ' checked' : '') + ' style="width:auto;margin-top:3px"><span>' + esc(x.title) + '</span></label>').join('') + '</div>').join('') +
+        (fields.length ? '<div class="card" style="margin:8px 0"><h2><span>Default values</span></h2><p class="note">Blank uses the built-in default shown in grey.</p>' +
+          fields.map((f) => '<label class="f">' + esc(f.l) + '</label>' + (f.t === 'long' ? '<textarea data-csv="' + esc(f.k) + '" placeholder="' + esc(f.d == null ? '' : f.d) + '">' + esc(d.values[f.k] || '') + '</textarea>' :
+            '<input type="text" data-csv="' + esc(f.k) + '" placeholder="' + esc(f.d == null ? '' : f.d) + '" value="' + esc(d.values[f.k] || '') + '">')).join('') + '</div>' : '');
+      document.querySelectorAll('[data-csl]').forEach((cb) => { cb.onchange = () => { readCur(); draw(); }; });
+    };
+    draw();
+    $('csDiv').onchange = () => { readCur(); cur = $('csDiv').value; draw(); };
+    const pad = sigPad($('csSig'));
+    $('csSigClear').onclick = pad.clear;
+    $('csX').onclick = closeSheet;
+    $('csSave').onclick = async () => {
+      readCur();
+      const out = { divisions: st.divisions, signer: { name: $('csName').value.trim(), title: $('csTitle').value.trim() }, methods: $('csMethods').value.trim() };
+      const png = pad.png(); if (png) out.sig = png;
+      const b = $('csSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try { const s = await call('saveContractSettings', [out]); if (conData) conData.settings = s; closeSheet(); toast('Contract settings saved'); if (moneyView === 'con') renderContracts(); }
+      catch (e) { if (handleAuthError(e)) return; $('csErr').textContent = e.message; b.disabled = false; b.textContent = 'Save settings'; }
+    };
+  }
+
+  // Simple signature pad: draw with finger/mouse; png() returns a cropped PNG data URL (max 600px wide) or '' if empty.
+  function sigPad(c) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), g = c.getContext('2d');
+    let down = false, lx = 0, ly = 0, dirty = false, sized = '';
+    // Size the drawing surface on first touch (the sheet may still be animating open when this runs).
+    const fit = () => { const r = c.getBoundingClientRect(), k = Math.round(r.width) + 'x' + Math.round(r.height); if (k === sized || !r.width) return; sized = k;
+      c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0b1a4a'; dirty = false; };
+    const pt = (e) => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    c.onpointerdown = (e) => { if (!dirty) fit(); down = true; dirty = true; try { c.setPointerCapture(e.pointerId); } catch (x) {} [lx, ly] = pt(e); g.beginPath(); g.arc(lx, ly, 1.2, 0, 7); g.fillStyle = g.strokeStyle; g.fill(); };
+    c.onpointermove = (e) => { if (!down) return; const [x, y] = pt(e); g.beginPath(); g.moveTo(lx, ly); g.lineTo(x, y); g.stroke(); lx = x; ly = y; };
+    c.onpointerup = c.onpointercancel = () => { down = false; };
+    return {
+      clear: () => { g.clearRect(0, 0, c.width, c.height); dirty = false; sized = ''; },
+      png: () => {
+        if (!dirty) return '';
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+        for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        if (x1 <= x0 || y1 <= y0) return '';
+        const pad = 6, w = x1 - x0 + pad * 2, h = y1 - y0 + pad * 2, s = Math.min(1, 600 / w);
+        const o = document.createElement('canvas'); o.width = Math.round(w * s); o.height = Math.round(h * s);
+        o.getContext('2d').drawImage(c, x0 - pad, y0 - pad, w, h, 0, 0, o.width, o.height);
+        return o.toDataURL('image/png');
+      }
     };
   }
 
@@ -1875,8 +2182,9 @@
     else if (openSec === 'check') h += checkSec(s);
     else if (openSec === 'tix') h += tixSec(s);
     else h += moneySec(s);
-    h += '</div><div class="err" id="sxErr"></div><button class="btn ghost" data-sx="close" style="margin-top:12px">Close</button>';
+    h += '</div><div class="err" id="sxErr"></div>' + (isAdmin() && s.date ? '<button class="btn ghost" id="sxCon" style="margin-top:12px">Make contract for this show</button>' : '') + '<button class="btn ghost" data-sx="close" style="margin-top:12px">Close</button>';
     el.innerHTML = h;
+    if ($('sxCon')) $('sxCon').onclick = () => conStart({ show: ymd(toDate(s.date)) });
   }
 
   const SHOW_FIELDS = [['venue', 'Venue'], ['city', 'City'], ['bands', 'Lineup / other bands'], ['stageTime', 'Set time'], ['setLength', 'Set length'],

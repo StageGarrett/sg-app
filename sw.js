@@ -1,6 +1,6 @@
 // Service worker: keeps the app shell available offline and loading fast.
 // API calls (POST to Apps Script) always go to the network and are never cached.
-const CACHE = 'sg-app-v28';
+const CACHE = 'sg-app-v29';
 const FONTS = 'sg-fonts-v1';
 const SHELL = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
@@ -25,6 +25,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (new URL(req.url).origin !== self.location.origin) return;
+  // Contract signing page: never cached (its link carries a private token).
+  if (new URL(req.url).pathname.indexOf('/sign') === 0) return;
   // Network first so updates show up right away; fall back to the cached shell offline.
   e.respondWith(
     fetch(req).then((res) => {
