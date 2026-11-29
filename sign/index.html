@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Review and sign — Stage Garrett LLC</title>
+<style>
+  :root{--ink:#14161a;--muted:#5c6470;--line:#d9dde3;--red:#c0392b;--bg:#eef0f3}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:#15171b;color:#fff;padding:14px 18px;display:flex;align-items:center;gap:10px}
+  header b{font-size:15px;letter-spacing:1.5px;text-transform:uppercase}
+  header span{color:#aab1bb;font-size:13px}
+  main{max-width:760px;margin:0 auto;padding:16px}
+  .doc{background:#fff;border:1px solid var(--line);border-radius:6px;padding:22px 20px;font-family:Georgia,"Times New Roman",serif;font-size:15px;line-height:1.5}
+  .doc h1{font-size:22px;margin:0 0 2px}.doc h2{font-size:15px;margin:16px 0 2px}.doc .meta{color:var(--muted);font-size:13px;margin:0 0 10px}
+  .doc .sig{display:flex;gap:18px;margin-top:26px}.doc .sig>div{flex:1}.doc .sig img{height:52px}.doc .line{border-top:1px solid #333;font-size:12px;padding-top:3px}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:6px;padding:18px 20px;margin-top:16px}
+  .panel h3{margin:0 0 10px;font-size:18px}
+  label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}
+  input[type=text]{width:100%;font-size:17px;padding:11px 12px;border:1px solid var(--line);border-radius:5px}
+  .consent{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--ink);background:#f7f8fa;border:1px solid var(--line);border-radius:5px;padding:12px;margin:0}
+  .consent input{margin-top:3px;width:20px;height:20px;flex:none}
+  canvas{display:block;width:100%;height:160px;background:#fff;border:1px dashed #9aa3ad;border-radius:5px;touch-action:none}
+  .row{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+  button{font-size:16px;padding:12px 18px;border-radius:5px;border:1px solid var(--line);background:#fff;cursor:pointer}
+  button.go{background:var(--red);border-color:var(--red);color:#fff;font-weight:600;flex:1}
+  button:disabled{opacity:.55}
+  .err{color:var(--red);font-size:14px;margin-top:10px;min-height:1em}
+  .muted{color:var(--muted);font-size:13px}
+  .center{text-align:center;padding:40px 10px}
+  .ok{font-size:22px;margin:0 0 6px}
+</style>
+</head>
+<body>
+<header><b>Stage Garrett LLC</b><span id="hdr">Contract</span></header>
+<main id="main"><div class="center muted">Loading your contract…</div></main>
+<script>
+(function () {
+  var API = 'https://script.google.com/macros/s/AKfycbz_rWGa0R3Eul_ptO5FgFHnvr4_Lht91djVIfWmeszDH9ksBRtOHuQxj_hV2UzGQisJ/exec';
+  var main = document.getElementById('main');
+  var token = new URLSearchParams(location.search).get('t') || '';
+  try { if (token) sessionStorage.setItem('sg_sign_t', token); else token = sessionStorage.getItem('sg_sign_t') || ''; } catch (e) {}
+  // Keep the private token out of the address bar / history once read.
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function post(body) {
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (o) { if (!o || !o.ok) throw new Error((o && o.error) || 'Something went wrong. Please try again.'); return o.data; });
+  }
+  function fail(msg) { main.innerHTML = '<div class="panel center"><p class="ok">We couldn’t open this contract</p><p>' + esc(msg) + '</p><p class="muted">Questions? Email garrett@twisteddragon.rocks</p></div>'; }
+  if (!token) { fail('This signing link is missing its code. Please use the link from your email.'); return; }
+
+  post({ sign: 'view', t: token, ua: navigator.userAgent }).then(function (d) {
+    document.getElementById('hdr').textContent = d.title + ' · ' + d.number;
+    document.title = d.title + ' ' + d.number + ' — Stage Garrett LLC';
+    if (d.status === 'Signed') {
+      main.innerHTML = '<div class="panel center"><p class="ok">Already signed</p><p>This contract has been signed. A copy was emailed to you.</p></div>';
+      return;
+    }
+    main.innerHTML = '<div class="doc" id="doc"></div>' +
+      '<div class="panel"><h3>Sign this contract</h3>' +
+      '<label class="consent"><input type="checkbox" id="agree"><span>I agree to sign this contract electronically. My typed name and drawn signature below count as my signature, the same as signing on paper. I can ask for a paper copy at any time by emailing garrett@twisteddragon.rocks.</span></label>' +
+      '<label for="nm">Your full legal name</label><input type="text" id="nm" autocomplete="name">' +
+      '<label>Draw your signature</label><canvas id="pad"></canvas>' +
+      '<div class="row"><button id="clr" type="button">Clear</button><button class="go" id="sign" type="button">Sign contract</button></div>' +
+      '<div class="err" id="err"></div>' +
+      '<p class="muted">Signing for ' + esc(d.client) + '. We record the time, your name, and your browser with your signature, and you’ll get the signed PDF by email.</p></div>';
+    document.getElementById('doc').innerHTML = d.html;   // built and escaped by the server
+    var pad = sigPad(document.getElementById('pad'));
+    document.getElementById('clr').onclick = pad.clear;
+    var btn = document.getElementById('sign'), err = document.getElementById('err');
+    btn.onclick = function () {
+      err.textContent = '';
+      var name = document.getElementById('nm').value.trim();
+      if (!document.getElementById('agree').checked) { err.textContent = 'Please tick the box to agree to sign electronically.'; return; }
+      if (name.length < 2) { err.textContent = 'Please type your full legal name.'; return; }
+      var sig = pad.png(); if (!sig) { err.textContent = 'Please draw your signature in the box.'; return; }
+      btn.disabled = true; btn.textContent = 'Signing…';
+      post({ sign: 'submit', t: token, name: name, sig: sig, consent: true, hash: d.hash, ua: navigator.userAgent }).then(function () {
+        token = ''; try { sessionStorage.removeItem('sg_sign_t'); } catch (e) {}
+        main.innerHTML = '<div class="panel center"><p class="ok">Signed — thank you!</p><p>Your signed copy is on its way to your email. You can close this page.</p></div>';
+        window.scrollTo(0, 0);
+      }).catch(function (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Sign contract'; });
+    };
+  }).catch(function (e) { fail(e.message); });
+
+  function sigPad(c) {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2), g = c.getContext('2d');
+    var down = false, lx = 0, ly = 0, dirty = false, sized = '';
+    function fit() { var r = c.getBoundingClientRect(), k = Math.round(r.width) + 'x' + Math.round(r.height); if (k === sized || !r.width) return; sized = k;
+      c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0b1a4a'; dirty = false; }
+    function pt(e) { var b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
+    c.onpointerdown = function (e) { if (!dirty) fit(); down = true; dirty = true; try { c.setPointerCapture(e.pointerId); } catch (x) {} var p = pt(e); lx = p[0]; ly = p[1]; g.beginPath(); g.arc(lx, ly, 1.2, 0, 7); g.fillStyle = g.strokeStyle; g.fill(); };
+    c.onpointermove = function (e) { if (!down) return; var p = pt(e); g.beginPath(); g.moveTo(lx, ly); g.lineTo(p[0], p[1]); g.stroke(); lx = p[0]; ly = p[1]; };
+    c.onpointerup = c.onpointercancel = function () { down = false; };
+    return {
+      clear: function () { g.clearRect(0, 0, c.width, c.height); dirty = false; sized = ''; },
+      png: function () {
+        if (!dirty) return '';
+        var d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+        for (var y = 0; y < c.height; y++) for (var x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        if (x1 <= x0 || y1 <= y0) return '';
+        var pad = 6, w = x1 - x0 + pad * 2, h = y1 - y0 + pad * 2, s = Math.min(1, 600 / w);
+        var o = document.createElement('canvas'); o.width = Math.round(w * s); o.height = Math.round(h * s);
+        o.getContext('2d').drawImage(c, x0 - pad, y0 - pad, w, h, 0, 0, o.width, o.height);
+        return o.toDataURL('image/png');
+      }
+    };
+  }
+})();
+</script>
+</body>
+</html>
