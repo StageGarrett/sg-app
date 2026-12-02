@@ -516,15 +516,22 @@
   <section id="gigs" hidden>
     <div class="hi" id="gigsTitle">Gigs</div>
     <div class="seg" id="moneySeg">
-      <button data-v="ovw">Overview</button>
-      <button data-v="gigs" class="on">Gigs</button>
-      <button data-v="inv">Invoices</button>
-      <button data-v="con">Contracts</button>
-      <button data-v="led">Ledger</button>
-      <button data-v="tax">Tax</button>
-      <button data-v="fin">Bank</button>
+      <button data-g="ovw" class="on">Overview</button>
+      <button data-g="rev">To review<span class="dot" id="revDot" hidden></span></button>
+      <button data-g="pay">Get paid</button>
+      <button data-g="books">Books</button>
+      <button data-g="tax">Tax</button>
     </div>
-    <div id="ovwView" hidden>
+    <div class="chips" id="moneySub" hidden></div>
+    <div id="revView" hidden>
+      <div id="revErr" class="err"></div>
+      <div id="revBody"></div>
+    </div>
+    <div id="histView" hidden>
+      <div id="histErr" class="err"></div>
+      <div id="histBody"></div>
+    </div>
+    <div id="ovwView">
       <div id="ovwErr" class="err"></div>
       <div id="ovwBody"></div>
     </div>
@@ -553,7 +560,7 @@
       <div id="invErr" class="err"></div>
       <div id="invList"></div>
     </div>
-    <div id="gigView">
+    <div id="gigView" hidden>
     <div id="gigSummary"></div>
     <div class="chips" id="gigChips"></div>
     <div id="gigsErr" class="err"></div>
@@ -777,7 +784,7 @@
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     if (signed) syncMenu(); else { closeDrawer(); paintSide(); }
   }
-  function goTab(t) { sideFor(t); closeDrawer(); tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') loadGigs(); if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours() : loadShows()); if (t === 'band') loadBand(); if (t === 'av') loadAV(); }
+  function goTab(t) { sideFor(t); closeDrawer(); tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') { loadGigs(); setMoneyView(moneyView); refreshReviewCount(); } if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours() : loadShows()); if (t === 'band') loadBand(); if (t === 'av') loadAV(); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -960,7 +967,7 @@
 
   function renderGigs() {
     const gigs = (gigsData && gigsData.gigs) || [];
-    $('addGig').hidden = tab !== 'gigs' || moneyView === 'ovw';
+    if (moneyView !== 'gigs') return;
     // owed summary by client
     const owed = gigs.filter(isOwed);
     const total = owed.reduce((s, g) => s + (Number(g.owed) || 0), 0);
@@ -1023,7 +1030,7 @@
       (g.invoice ? '<div class="note">Invoice ' + esc(g.invoice) + '</div>' : '') +
       (pays.length ? '<div class="note">Payments: ' + pays.join('; ') + '</div>' : '') +
       '<div class="row" style="margin:12px 0">' +
-      (g.status !== 'Paid' && !(g.status === 'Upcoming' || g.status === 'Today') ? '<button class="btn" id="gPay">' + ((g.payments || []).length ? 'Record another payment' : 'Record payment') + '</button>' : '') +
+      (g.status !== 'Paid' && !(g.status === 'Upcoming' || g.status === 'Today') ? '<button class="btn" id="gPay">' + ((g.payments || []).length ? 'Record another payment' : 'Record payment') + (g.invoice ? ' (updates ' + esc(g.invoice) + ')' : '') + '</button>' : '') +
       '<button class="btn ghost" id="gEdit">Edit details</button></div>' +
       (!g.invoice ? '<button class="btn ghost" id="gInv" style="margin-bottom:8px">Make invoice from this gig</button>' : '') +
       '<button class="btn ghost" id="gCon" style="margin-bottom:8px">Make contract from this gig</button>' +
@@ -1052,7 +1059,7 @@
       '<div style="flex:1"><label class="f">Date paid</label><input type="date" id="pDate" value="' + ymd(new Date()) + '"></div></div>' +
       '<label class="f">Paid by</label><select id="pMethod">' + methods.map((m) => opt(m, defMethod)).join('') + '</select>' +
       '<label class="f">Ledger category</label><select id="pCat">' + cats.map((c) => opt(c, defCat)).join('') + '</select>' +
-      '<p class="note">This posts the payment to the ledger, the same as “mark paid” on the dashboard.</p>' +
+      (g.invoice ? '<p class="note">This gig is billed on invoice ' + esc(g.invoice) + '. The payment is recorded on the invoice too, as one ledger row.</p>' : '<p class="note">Adds one ledger row and marks the gig paid.</p>') +
       '<button class="btn" id="pSave">Save payment</button>';
     $('pSave').onclick = async () => {
       const amount = Number(String($('pAmt').value).replace(/[$,\s]/g, ''));
@@ -1142,24 +1149,42 @@
   //   items:[{desc,qty,rate}], subtotal, deposit, total, terms, due, status, sent, paid, method, pdf, ledgerRow, notes, w9, overdue}]
   // saveInvoice(inv) -> number   generateInvoicePdf(number) -> url   markInvoiceSent(number, date)
   // markInvoicePaid(number, {date, method, category}) (posts to ledger)   voidInvoice(number)   setGigInvoice(gigId, number)
-  let moneyView = 'gigs';
+  let moneyView = 'ovw';
+  // Money tabs (Dec 2026): Overview · To review · Get paid (Gigs, Invoices, Contracts) · Books (Ledger, Month Close, Bank, History) · Tax
+  const MGROUPS = { ovw: ['ovw'], rev: ['rev'], pay: ['gigs', 'inv', 'con'], books: ['led', 'close', 'btx', 'hist', 'fset'], tax: ['tax'] };
+  const MSUB = { gigs: 'Gigs', inv: 'Invoices', con: 'Contracts', led: 'Ledger', close: 'Month Close', btx: 'Bank', hist: 'History', fset: '⚙ Settings' };
+  const MTITLE = { ovw: 'Money', rev: 'To review', gigs: 'Gigs', inv: 'Invoices', con: 'Contracts', led: 'Ledger', close: 'Month Close', btx: 'Bank transactions', hist: 'Change history', fset: 'Bank settings', tax: 'Tax Center' };
+  const groupOf = (v) => Object.keys(MGROUPS).find((g) => MGROUPS[g].indexOf(v) > -1) || 'ovw';
+  const lastInGroup = { pay: 'gigs', books: 'led' };
   let invData = null;
   let invFilter = 'open';
 
   function setMoneyView(v) {
+    if (v === 'fin') v = 'close';
     moneyView = v;
-    $('moneySeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv'; $('ledView').hidden = v !== 'led'; $('taxView').hidden = v !== 'tax'; $('ovwView').hidden = v !== 'ovw'; $('conView').hidden = v !== 'con'; $('finView').hidden = v !== 'fin';
-    $('gigsTitle').textContent = v === 'fin' ? 'Finance' : v === 'con' ? 'Contracts' : v === 'inv' ? 'Invoices' : v === 'led' ? 'Ledger' : v === 'tax' ? 'Tax Center' : v === 'ovw' ? 'Money' : 'Gigs';
-    $('addGig').hidden = v === 'ovw' || v === 'fin' || tab !== 'gigs';
+    const g = groupOf(v);
+    if (lastInGroup[g] !== undefined) lastInGroup[g] = v;
+    $('moneySeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.g === g));
+    const subs = MGROUPS[g];
+    $('moneySub').hidden = subs.length < 2;
+    $('moneySub').innerHTML = subs.length < 2 ? '' : subs.map((k) => '<button class="chip' + (k === v ? ' on' : '') + '" data-v="' + k + '">' + esc(MSUB[k]) + '</button>').join('');
+    const fin = v === 'close' || v === 'btx' || v === 'fset';
+    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv'; $('ledView').hidden = v !== 'led'; $('taxView').hidden = v !== 'tax'; $('ovwView').hidden = v !== 'ovw'; $('conView').hidden = v !== 'con'; $('finView').hidden = !fin; $('revView').hidden = v !== 'rev'; $('histView').hidden = v !== 'hist';
+    $('gigsTitle').textContent = MTITLE[v] || 'Money';
+    $('addGig').hidden = tab !== 'gigs' || ['ovw', 'rev', 'close', 'btx', 'fset', 'hist'].indexOf(v) > -1;
+    $('addGig').setAttribute('aria-label', { gigs: 'Add gig', inv: 'New invoice', con: 'New contract', led: 'New ledger entry', tax: 'Log a set-aside' }[v] || 'Add');
     if (v === 'ovw') loadOverview();
+    if (v === 'rev') loadReview();
+    if (v === 'gigs') renderGigs();
     if (v === 'tax') loadTax();
     if (v === 'inv') loadInvoices();
     if (v === 'con') loadContracts();
     if (v === 'led') loadLedger();
-    if (v === 'fin') loadFinance();
+    if (v === 'hist') loadHistory();
+    if (fin) { FIN.sub = v === 'close' ? 'close' : v === 'btx' ? 'bank' : 'set'; loadFinance(); }
   }
-  $('moneySeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMoneyView(b.dataset.v); });
+  $('moneySeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; const g = b.dataset.g; setMoneyView(lastInGroup[g] || MGROUPS[g][0]); });
+  $('moneySub').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) setMoneyView(b.dataset.v); });
 
   async function loadInvoices() {
     $('invErr').textContent = '';
@@ -1172,19 +1197,21 @@
   }
 
   const invOpen = (i) => i.status !== 'Paid' && i.status !== 'Void';
+  const invDue = (i) => (i.due_amount != null ? Number(i.due_amount) : Number(i.total) || 0);
   function renderInvoices() {
     const all = (invData || []).slice().sort((a, b) => String(b.number).localeCompare(String(a.number)));
     const chips = [['open', 'Open'], ['paid', 'Paid'], ['all', 'All']];
+    if (moneyView !== 'inv') return;
     $('invChips').innerHTML = chips.map(([k, l]) => '<button class="chip' + (k === invFilter ? ' on' : '') + '" data-f="' + k + '">' + l + '</button>').join('');
     const list = invFilter === 'open' ? all.filter(invOpen) : invFilter === 'paid' ? all.filter((i) => i.status === 'Paid') : all;
-    const outstanding = all.filter(invOpen).reduce((s, i) => s + (Number(i.total) || 0), 0);
+    const outstanding = all.filter(invOpen).reduce((s, i) => s + invDue(i), 0);
     $('invList').innerHTML =
       '<div class="card"><h2><span>Outstanding</span><span>' + all.filter(invOpen).length + (all.filter(invOpen).length === 1 ? ' invoice' : ' invoices') + '</span></h2><div class="big ' + (outstanding ? 'warn' : '') + '">' + money(outstanding) + '</div></div>' +
       card(chips.find((c) => c[0] === invFilter)[1], list.length, list.length ? list.map((i) =>
         '<div class="task" data-inv="' + esc(i.number) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(i.number) + ' · ' + esc(i.client || '') + '</div>' +
         '<div class="m"><span class="badge ' + (i.status === 'Paid' ? 'st' : i.overdue ? 'over' : '') + '">' + esc(i.overdue && invOpen(i) ? 'Overdue' : (i.status || 'Draft')) + '</span>' +
         '<span>' + esc(dayLabel(toDate(i.date)) || i.date || '') + '</span>' + (i.division ? '<span>' + esc(i.division) + '</span>' : '') + '</div></div>' +
-        '<div class="li-right">' + money(i.total) + '</div></div>').join('') : '<div class="empty">No invoices here.</div>');
+        '<div class="li-right">' + money(i.total) + (i.status === 'Partial' ? '<div class="note warn">' + money(invDue(i)) + ' due</div>' : '') + '</div></div>').join('') : '<div class="empty">No invoices here.</div>');
   }
   $('invChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; invFilter = c.dataset.f; renderInvoices(); });
   $('invList').addEventListener('click', (e) => { const r = e.target.closest('[data-inv]'); if (r) openInvoice(r.dataset.inv); });
@@ -1200,11 +1227,12 @@
       (items ? '<ul class="list">' + items + '</ul>' : '') +
       (Number(i.deposit) ? '<div class="note">Deposit ' + money(i.deposit) + '</div>' : '') +
       (i.venue || i.eventDate ? '<div class="note">' + esc([i.venue, i.location, i.eventDate ? 'Event ' + (dayLabel(toDate(i.eventDate)) || i.eventDate) : ''].filter(Boolean).join(' · ')) + '</div>' : '') +
-      (i.sent ? '<div class="note">Sent ' + esc(i.sent) + '</div>' : '') + (i.paid ? '<div class="note">Paid ' + esc(i.paid) + (i.method ? ' · ' + esc(i.method) : '') + '</div>' : '') +
+      (i.sent ? '<div class="note">Sent ' + esc(i.sent) + '</div>' : '') +
+      ((i.payments || []).length ? '<div class="card" style="margin:10px 0"><h2><span>Payments</span><span>' + money(i.paidAmount) + ' of ' + money(i.total) + '</span></h2><ul class="list">' + i.payments.map((p) => li(p.missing ? p.id + ' (not found in the Ledger)' : money2(p.amount) + ' · ' + dL(p.date), [p.id, p.method].filter(Boolean).join(' · '), '', '')).join('') + '</ul>' + (invOpen(i) ? '<div class="note warn">' + money(invDue(i)) + ' still due</div>' : '') + '</div>' : '') +
       '<div class="err" id="iErr"></div>' +
       '<div class="row" style="margin-top:10px"><button class="btn ghost" id="iPdf">' + (i.pdf ? 'Open PDF' : 'Make PDF') + '</button>' +
       (open && i.status !== 'Sent' ? '<button class="btn ghost" id="iSent">Mark sent</button>' : '') + '</div>' +
-      (open ? '<div class="row" style="margin-top:8px"><button class="btn" id="iPaid">Mark paid</button><button class="btn ghost" id="iVoid">Void</button></div>' : '') +
+      (open ? '<div class="row" style="margin-top:8px"><button class="btn" id="iPaid">' + ((i.payments || []).length ? 'Record another payment' : 'Record payment') + '</button>' + ((i.payments || []).length ? '' : '<button class="btn ghost" id="iVoid">Void</button>') + '</div>' : '') +
       (i.status !== 'Void' ? '<button class="btn ghost" id="iCon" style="margin-top:8px">Make contract from this invoice</button>' : '') +
       '<div id="iForm"></div><button class="btn ghost" id="iClose" style="margin-top:10px">Close</button>');
     $('iClose').onclick = closeSheet;
@@ -1220,7 +1248,8 @@
       catch (e) { if (handleAuthError(e)) return; $('iErr').textContent = e.message; }
     };
     if ($('iVoid')) $('iVoid').onclick = async () => {
-      if (!confirm('Void invoice ' + i.number + '? The number stays used.')) return;
+      const vb = $('iVoid');
+      if (!vb.dataset.arm) { vb.dataset.arm = '1'; vb.textContent = 'Tap again to void (number stays used)'; setTimeout(() => { if (vb.isConnected) { delete vb.dataset.arm; vb.textContent = 'Void'; } }, 4000); return; }
       try { await call('voidInvoice', [i.number]); closeSheet(); toast('Invoice voided'); loadInvoices(); }
       catch (e) { if (handleAuthError(e)) return; $('iErr').textContent = e.message; }
     };
@@ -1230,13 +1259,16 @@
       const defCat = (gd.divInfo[i.division] && gd.divInfo[i.division].incomeCat) || cats[0] || '';
       const methods = gd.methods.length ? gd.methods : ['Business Venmo', 'Check', 'Cash', 'PayPal'];
       const defM = methods.find((m) => /business/i.test(m) && /venmo/i.test(m)) || methods[0];
-      $('iForm').innerHTML = '<div class="row" style="margin-top:10px"><div style="flex:1"><label class="f">Date paid</label><input type="date" id="ipDate" value="' + ymd(new Date()) + '"></div>' +
-        '<div style="flex:1"><label class="f">Paid by</label><select id="ipMethod">' + methods.map((m) => opt(m, defM)).join('') + '</select></div></div>' +
+      $('iForm').innerHTML = '<div class="row" style="margin-top:10px"><div style="flex:1"><label class="f">Amount</label><input type="text" inputmode="decimal" id="ipAmt" value="' + esc(invDue(i).toFixed(2)) + '"></div>' +
+        '<div style="flex:1"><label class="f">Date paid</label><input type="date" id="ipDate" value="' + ymd(new Date()) + '"></div></div>' +
+        '<label class="f">Paid into</label><select id="ipMethod">' + methods.map((m) => opt(m, defM)).join('') + '</select>' +
         '<label class="f">Ledger category</label><select id="ipCat">' + (cats.length ? cats : [defCat]).map((c) => opt(c, defCat)).join('') + '</select>' +
-        '<p class="note">Posts ' + money(i.total) + ' to the ledger, the same as the dashboard.</p><button class="btn" id="ipSave">Save payment</button>';
+        '<p class="note">Adds one ledger row. Less than ' + money(invDue(i)) + ' leaves the invoice Partial with the rest still due.</p><button class="btn" id="ipSave">Save payment</button>';
       $('ipSave').onclick = async () => {
+        const amount = Number(String($('ipAmt').value).replace(/[$,\s]/g, ''));
+        if (!amount || amount < 0) { $('iErr').textContent = 'Enter the amount you were paid.'; return; }
         const b = $('ipSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
-        try { await call('markInvoicePaid', [i.number, { date: $('ipDate').value, method: $('ipMethod').value, category: $('ipCat').value }]); closeSheet(); toast('Invoice paid'); loadInvoices(); loadGigs(); loadHome(); }
+        try { const r = await call('markInvoicePaid', [i.number, { amount, date: $('ipDate').value, method: $('ipMethod').value, category: $('ipCat').value }]); closeSheet(); toast(r && r.status === 'Partial' ? 'Payment saved · ' + money(r.due) + ' still due' : 'Invoice paid'); loadInvoices(); loadGigs(); loadHome(); }
         catch (e) { if (handleAuthError(e)) return; $('iErr').textContent = e.message; b.disabled = false; b.textContent = 'Save payment'; }
       };
     };
@@ -1284,7 +1316,7 @@
       try {
         const res = await call('saveInvoice', [inv]);
         const number = res && typeof res === 'object' ? (res.number || res.id) : res;
-        if (gig && number) { try { await call('setGigInvoice', [gig.id, number]); } catch (e) { /* link can be set on the dashboard */ } }
+        if (gig && number) { try { await call('setGigInvoice', [gig.id, number]); } catch (e) { toast('Invoice saved, but linking it to the gig failed: ' + e.message); } }
         closeSheet(); toast('Invoice ' + (number || '') + ' saved'); setMoneyView('inv'); loadInvoices(); if (gig) loadGigs();
       } catch (e) { if (handleAuthError(e)) return; $('ivErr').textContent = e.message; b.disabled = false; b.textContent = 'Save invoice'; }
     };
@@ -1591,6 +1623,8 @@
   let ledData = null;
   let ledFilter = 'flags';
   let ledF = { q: '', month: '', division: '', type: '' };   // old Ledger filters (search, month, division, type)
+  let ledShow = 100;
+  const typeLabel = (t) => (ledData && ledData.typeLabels && ledData.typeLabels[t]) || t;
 
   async function loadLedger() {
     $('ledErr').textContent = '';
@@ -1599,7 +1633,7 @@
       const r = await batch([{ fn: 'getLedger' }, { fn: 'getMoney' }, { fn: 'getBootstrap' }]);
       if (!r[0].ok) throw new Error(r[0].error);
       const b = r[2].ok ? r[2].data : {};
-      ledData = { rows: r[0].data || [], money: r[1].ok ? r[1].data : {}, types: b.types || [], categories: b.categories || [],
+      ledData = { rows: r[0].data || [], money: r[1].ok ? r[1].data : {}, types: b.types || [], typeLabels: b.typeLabels || {}, categories: b.categories || [],
         divisions: b.divisions || [], methods: b.methods || [] };
       renderLedger();
     } catch (e) { if (handleAuthError(e)) return; $('ledErr').textContent = e.message; }
@@ -1627,7 +1661,7 @@
     if (document.activeElement !== $('ledQ')) $('ledQ').value = ledF.q;
     $('ledM').innerHTML = '<option value="">All months</option>' + lmonths.map((m) => lopt(m, ledF.month, ymLabelM(m))).join('');
     $('ledD').innerHTML = '<option value="">All divisions</option>' + (ledData.divisions || []).map((d) => lopt(d, ledF.division)).join('');
-    $('ledT').innerHTML = '<option value="">All types</option>' + (ledData.types || []).map((d) => lopt(d, ledF.type)).join('');
+    $('ledT').innerHTML = '<option value="">All types</option>' + (ledData.types || []).map((d) => lopt(d, ledF.type, typeLabel(d))).join('');
     if (filtered) {
       const q = ledF.q.trim().toLowerCase();
       const fr = rows.filter((x) => (!ledF.month || String(x.date).startsWith(ledF.month)) && (!ledF.division || x.division === ledF.division) && (!ledF.type || x.type === ledF.type) &&
@@ -1640,41 +1674,62 @@
     }
     let list;
     if (ledFilter === 'flags') list = flags.slice().sort(byDate);
-    else if (ledFilter === 'income') list = rows.filter((r) => /income/i.test(r.type)).sort(byDate).slice(0, 40);
-    else if (ledFilter === 'expense') list = rows.filter((r) => /expense/i.test(r.type)).sort(byDate).slice(0, 40);
-    else list = rows.slice().sort(byDate).slice(0, 40);
-    $('ledList').innerHTML = card(chips.find((c) => c[0] === ledFilter)[1].replace(/ \(\d+\)$/, ''), list.length, list.length ? list.map(ledRowHtml).join('') : '<div class="empty">' + (ledFilter === 'flags' ? 'Nothing needs review. 🎉' : 'Nothing here.') + '</div>');
+    else if (ledFilter === 'income') list = rows.filter((r) => /income/i.test(r.type) && !/contra/i.test(r.type)).sort(byDate);
+    else if (ledFilter === 'expense') list = rows.filter((r) => /expense/i.test(r.type)).sort(byDate);
+    else list = rows.slice().sort(byDate);
+    const total = list.length; list = list.slice(0, ledShow);
+    $('ledList').innerHTML = card(chips.find((c) => c[0] === ledFilter)[1].replace(/ \(\d+\)$/, ''), total, list.length ? list.map(ledRowHtml).join('') + (total > list.length ? '<button class="btn ghost small" data-ledmore="1" style="margin-top:8px">Show ' + Math.min(100, total - list.length) + ' more</button>' : '') : '<div class="empty">' + (ledFilter === 'flags' ? 'Nothing needs review. 🎉' : 'Nothing here.') + '</div>');
   }
   function ledRowHtml(r) {
     const isInc = /income/i.test(r.type) && !/contra/i.test(r.type), eq = /equity/i.test(r.type);
     return '<div class="task" data-row="' + r.row + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(r.description || r.category || 'Transaction') + '</div>' +
       '<div class="m">' + (r.flagOpen ? '<span class="badge over">Flag</span>' : '') + '<span>' + esc(dayLabel(toDate(r.date)) || r.date) + '</span><span>' + esc(r.division || '') + '</span>' +
-      (r.vendor ? '<span>' + esc(r.vendor) + '</span>' : '') + '</div>' + (r.flagOpen ? '<div class="m" style="margin-top:4px">' + esc(String(r.flag).slice(0, 120)) + '</div>' : '') + '</div>' +
+      (r.vendor ? '<span>' + esc(r.vendor) + '</span>' : '') + (r.id ? '<span>' + esc(r.id) + '</span>' : '') + '</div>' + (r.flagOpen ? '<div class="m" style="margin-top:4px">' + esc(String(r.flag).slice(0, 120)) + '</div>' : '') + '</div>' +
       '<div class="li-right ' + (isInc ? 'pos' : '') + '">' + (isInc ? '+' : eq ? '' : '−') + money(Math.abs(r.amount)) + '</div></div>';
   }
   $('ledChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; ledFilter = (ledFilter === c.dataset.f && c.dataset.f === 'flags' && (ledF.q || ledF.month || ledF.division || ledF.type)) ? 'recent' : c.dataset.f; renderLedger(); });
   $('ledFilters').addEventListener('input', (e) => { if (e.target.id === 'ledQ') { ledF.q = e.target.value; renderLedger(); } });
   $('ledFilters').addEventListener('change', (e) => { const k = { ledM: 'month', ledD: 'division', ledT: 'type' }[e.target.id]; if (k) { ledF[k] = e.target.value; renderLedger(); } });
-  $('ledList').addEventListener('click', (e) => { if (e.target.closest('[data-ledclear]')) { ledF = { q: '', month: '', division: '', type: '' }; renderLedger(); return; } const r = e.target.closest('[data-row]'); if (r) openLedgerRow(Number(r.dataset.row)); });
+  $('ledList').addEventListener('click', (e) => { if (e.target.closest('[data-ledmore]')) { ledShow += 100; renderLedger(); return; } if (e.target.closest('[data-ledclear]')) { ledF = { q: '', month: '', division: '', type: '' }; renderLedger(); return; } const r = e.target.closest('[data-row]'); if (r) openLedgerRow(Number(r.dataset.row)); });
 
   function openLedgerRow(rowNum) {
     const r = ((ledData && ledData.rows) || []).find((x) => x.row === rowNum); if (!r) return;
     openSheet('<h3>' + esc(r.description || 'Transaction') + '</h3>' +
-      '<div class="sub">' + esc([dayLabel(toDate(r.date)) || r.date, r.division, r.type].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="sub">' + esc([dayLabel(toDate(r.date)) || r.date, r.division, typeLabel(r.type)].filter(Boolean).join(' · ')) + '</div>' +
       '<div class="stats" style="margin:12px 0">' + stat(money(Math.abs(r.amount)), 'Amount', /income/i.test(r.type) ? 'pos' : '') + stat(r.category || '—', 'Category', '') + stat(r.method || '—', 'Paid by', '') + '</div>' +
       (r.vendor ? '<div class="note">Vendor / payer: ' + esc(r.vendor) + '</div>' : '') +
       (r.schedC ? '<div class="note">Schedule C: ' + esc(r.schedC) + '</div>' : '') +
-      '<div class="note">Ledger row ' + r.row + '</div>' +
+      '<div class="note">' + esc(r.id || 'Ledger row ' + r.row) + '</div>' +
       (r.receipt ? '<p><a href="' + esc(r.receipt) + '" target="_blank" rel="noopener" style="color:var(--amber)">Open receipt</a></p>' : '<p class="note">No receipt linked.</p>') +
       (r.flag ? '<div class="tip">' + esc(r.flag) + '</div>' : '') +
       (r.flagOpen ? '<label class="f">Resolution note</label><input type="text" id="rNote" placeholder="e.g. Confirmed with receipt">' +
-        '<div class="err" id="rErr"></div><button class="btn" id="rSave">Mark reviewed</button>' : '') +
+        '<button class="btn" id="rSave">Mark reviewed</button>' : '') +
+      '<div class="err" id="rErr"></div>' +
+      (r.id ? '<div class="row" style="margin-top:10px"><button class="btn ghost" id="rEdit">Edit</button><button class="btn ghost" id="rDel" style="color:var(--red)">Delete</button></div>' : '') +
       '<button class="btn ghost" id="rClose" style="margin-top:10px">Close</button>');
     $('rClose').onclick = closeSheet;
+    if ($('rEdit')) $('rEdit').onclick = () => ledgerForm(r);
+    if ($('rDel')) $('rDel').onclick = () => ledgerDelete(r);
     if ($('rSave')) $('rSave').onclick = async () => {
       const b = $('rSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
-      try { await call('resolveFlag', [r.row, $('rNote').value.trim() || 'Reviewed on phone']); closeSheet(); toast('Flag cleared'); loadLedger(); }
+      try { await call('resolveFlag', [r.id || r.row, $('rNote').value.trim() || 'Reviewed on phone']); closeSheet(); toast('Flag cleared'); loadLedger(); refreshReviewCount(); }
       catch (e) { if (handleAuthError(e)) return; $('rErr').textContent = e.message; b.disabled = false; b.textContent = 'Mark reviewed'; }
+    };
+  }
+
+  function ledgerDelete(r) {
+    openSheet('<h3>Delete ' + esc(r.id) + '?</h3><p class="sub">' + esc([money2(r.amount), r.description, dL(r.date)].join(' · ')) + '</p>' +
+      '<p class="note">The whole row is saved in the Change Log first (Books → History), so nothing is lost. A row still linked to a gig, invoice or bank charge has to be unlinked first.</p>' +
+      '<label class="f">Why are you deleting it?</label><input type="text" id="dlWhy" placeholder="e.g. duplicate of L-0064">' +
+      '<div class="err" id="dlErr"></div><div class="row" style="margin-top:10px"><button class="btn ghost" id="dlX">Cancel</button><button class="btn" id="dlGo" style="background:var(--red)">Delete</button></div>');
+    $('dlX').onclick = () => openLedgerRow(r.row);
+    $('dlGo').onclick = async () => {
+      const why = $('dlWhy').value.trim(); if (!why) { $('dlErr').textContent = 'Add a short reason.'; return; }
+      const b = $('dlGo');
+      if (!b.dataset.arm) { b.dataset.arm = '1'; b.textContent = 'Tap again to delete ' + r.id; setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.arm; b.textContent = 'Delete'; } }, 5000); return; }
+      b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try { await call('deleteLedgerEntry', [r.id, why]); closeSheet(); toast(r.id + ' deleted · saved in History'); ledgerCache = null; loadLedger(); refreshReviewCount(); }
+      catch (e) { if (handleAuthError(e)) return; $('dlErr').textContent = e.message; b.disabled = false; delete b.dataset.arm; b.textContent = 'Delete'; }
     };
   }
 
@@ -1697,42 +1752,64 @@
     });
   }
 
-  function ledgerForm() {
-    const d = ledData || { types: [], categories: [], divisions: [], methods: [] };
+  function ledgerForm(edit) {
+    const d = ledData || { types: [], categories: [], divisions: [], methods: [], typeLabels: {} };
     const types = d.types.length ? d.types : ['Expense', 'Income'];
-    const methods = d.methods.length ? d.methods : ['Business Venmo', 'LLC card', 'Cash', 'Check'];
-    openSheet('<h3>New ledger entry</h3>' +
-      '<div class="row"><div style="flex:1"><label class="f">Type</label><select id="lType">' + types.map((t) => opt(t, 'Expense')).join('') + '</select></div>' +
-      '<div style="flex:1"><label class="f">Date</label><input type="date" id="lDate" value="' + ymd(new Date()) + '"></div></div>' +
-      '<label class="f">Division</label><select id="lDiv">' + d.divisions.map((x) => opt(x, 'General / LLC')).join('') + '</select>' +
+    const methods = (d.methods.length ? d.methods : ['Business Venmo', 'Cash', 'Check']).slice();
+    if (edit && edit.method && methods.indexOf(edit.method) < 0) methods.unshift(edit.method);
+    if (edit && edit.type && types.indexOf(edit.type) < 0) types.push(edit.type);
+    const E = edit || {};
+    openSheet('<h3>' + (edit ? 'Edit ' + esc(edit.id) : 'New ledger entry') + '</h3>' +
+      '<div class="row"><div style="flex:1"><label class="f">Kind</label><select id="lType">' + types.map((t) => '<option value="' + esc(t) + '"' + (t === (E.type || 'Expense') ? ' selected' : '') + '>' + esc(typeLabel(t)) + '</option>').join('') + '</select></div>' +
+      '<div style="flex:1"><label class="f">Date</label><input type="date" id="lDate" value="' + esc(E.date || ymd(new Date())) + '"></div></div>' +
+      '<label class="f">Division</label><select id="lDiv">' + d.divisions.map((x) => opt(x, E.division || 'General / LLC')).join('') + '</select>' +
       '<label class="f">Category</label><select id="lCat"></select><div class="note" id="lCatUse"></div>' +
-      '<label class="f">Description</label><input type="text" id="lDesc" placeholder="What was it?">' +
-      '<div class="row"><div style="flex:1"><label class="f">Amount</label><input type="text" inputmode="decimal" id="lAmt"></div>' +
-      '<div style="flex:1"><label class="f">Vendor / payer</label><input type="text" id="lVend"></div></div>' +
-      '<label class="f">Paid with</label><select id="lMeth">' + methods.map((m) => opt(m, methods[0])).join('') + '</select>' +
-      '<label class="f">Receipt photo (optional)</label><input type="file" id="lRec" accept="image/*,application/pdf" capture="environment" style="margin:6px 0 10px;color:var(--muted)">' +
-      '<div class="err" id="lErr"></div><div class="row"><button class="btn ghost" id="lCancel">Cancel</button><button class="btn" id="lSave">Add to ledger</button></div>');
+      '<label class="f">Description</label><input type="text" id="lDesc" placeholder="What was it?" value="' + esc(E.description || '') + '">' +
+      '<div class="row"><div style="flex:1"><label class="f">Amount</label><input type="text" inputmode="decimal" id="lAmt" value="' + esc(E.amount != null ? Math.abs(E.amount) : '') + '"></div>' +
+      '<div style="flex:1"><label class="f">Vendor / payer</label><input type="text" id="lVend" value="' + esc(E.vendor || '') + '"></div></div>' +
+      '<label class="f">Account (paid with / paid into)</label><select id="lMeth">' + methods.map((m) => opt(m, E.method || methods[0])).join('') + '</select>' +
+      '<label class="f">' + (edit && edit.receipt ? 'Replace receipt (optional)' : 'Receipt photo (optional)') + '</label><input type="file" id="lRec" accept="image/*,application/pdf" capture="environment" style="margin:6px 0 10px;color:var(--muted)">' +
+      (edit ? '<label class="f">Why the change? (saved in History)</label><input type="text" id="lWhy" placeholder="optional">' : '') +
+      '<div class="err" id="lErr"></div><div class="row"><button class="btn ghost" id="lCancel">Cancel</button><button class="btn" id="lSave">' + (edit ? 'Save changes' : 'Add to ledger') + '</button></div>');
     const fillCats = () => {
       const t = $('lType').value;
       const cats = d.categories.filter((c) => !c.type || c.type === t || (/expense/i.test(t) && /expense/i.test(c.type)) || (/income/i.test(t) && /income/i.test(c.type)));
-      $('lCat').innerHTML = (cats.length ? cats : d.categories).map((c) => '<option value="' + esc(c.cat) + '">' + esc(c.cat) + '</option>').join('');
+      const list = (cats.length ? cats : d.categories).slice();
+      if (E.category && !list.some((c) => c.cat === E.category)) list.unshift({ cat: E.category });
+      $('lCat').innerHTML = list.map((c) => '<option value="' + esc(c.cat) + '"' + (c.cat === E.category ? ' selected' : '') + '>' + esc(c.cat) + '</option>').join('');
       showUse();
     };
     const showUse = () => { const c = d.categories.find((x) => x.cat === $('lCat').value); $('lCatUse').textContent = c ? [c.line ? 'Schedule C ' + c.line : '', c.use].filter(Boolean).join(' · ') : ''; };
     $('lType').onchange = fillCats; $('lCat').onchange = showUse; fillCats();
-    $('lCancel').onclick = closeSheet;
+    $('lCancel').onclick = () => (edit ? openLedgerRow(edit.row) : closeSheet());
     $('lSave').onclick = async () => {
       const amount = Number(String($('lAmt').value).replace(/[$,\s]/g, ''));
       const e = { date: $('lDate').value, division: $('lDiv').value, type: $('lType').value, category: $('lCat').value,
         description: $('lDesc').value.trim(), vendor: $('lVend').value.trim(), amount, method: $('lMeth').value };
+      if (edit) {
+        if (!e.description) { $('lErr').textContent = 'Description can’t be blank.'; return; }
+        if (!amount) { $('lErr').textContent = 'Enter an amount.'; return; }
+        const ch = {}; ['date', 'division', 'type', 'category', 'description', 'vendor', 'method'].forEach((k) => { if (String(e[k] || '') !== String(edit[k] || '')) ch[k] = e[k]; });
+        if (Math.abs(amount - Math.abs(edit.amount)) > 0.004) ch.amount = amount;
+        const b = $('lSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Saving…';
+        try {
+          const f = $('lRec').files && $('lRec').files[0];
+          if (f) { ch.receipt = await shrinkImage(f); if (ch.receipt.data.length > 450000) throw new Error('That file is too large to upload from the phone. Take the photo again at a lower size.'); }
+          if (!Object.keys(ch).length) { openLedgerRow(edit.row); toast('Nothing changed'); return; }
+          ch.note = $('lWhy').value.trim();
+          const res = await call('updateLedgerEntry', [edit.id, ch]);
+          closeSheet(); toast(edit.id + ' saved' + (res && res.changed ? ' · ' + res.changed.length + ' change' + (res.changed.length === 1 ? '' : 's') : '')); ledgerCache = null; loadLedger(); refreshReviewCount();
+        } catch (er) { if (handleAuthError(er)) return; $('lErr').textContent = er.message; b.disabled = false; b.textContent = 'Save changes'; }
+        return;
+      }
       if (!e.date || !e.division || !e.type || !e.category || !e.description) { $('lErr').textContent = 'Date, division, type, category and description are required.'; return; }
       if (!amount) { $('lErr').textContent = 'Enter an amount.'; return; }
       const b = $('lSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Saving…';
       try {
         const f = $('lRec').files && $('lRec').files[0];
-        if (f) { e.receipt = await shrinkImage(f); if (e.receipt.data.length > 450000) throw new Error('That file is too large to upload from the phone. Add it on the dashboard instead.'); }
+        if (f) { e.receipt = await shrinkImage(f); if (e.receipt.data.length > 450000) throw new Error('That file is too large to upload from the phone. Take the photo again at a lower size, or save the entry without it and add the receipt link later with Edit.'); }
         await call('addLedgerEntry', [e]);
-        closeSheet(); toast('Added to the ledger' + (f ? ' with receipt' : '')); ledFilter = 'recent'; loadLedger(); loadHome();
+        closeSheet(); toast('Added to the ledger' + (f ? ' with receipt' : ' · add the receipt later with Edit')); ledFilter = 'recent'; loadLedger(); loadHome(); refreshReviewCount();
       } catch (er) { if (handleAuthError(er)) return; $('lErr').textContent = er.message; b.disabled = false; b.textContent = 'Add to ledger'; }
     };
   }
@@ -2869,7 +2946,9 @@
       kpi('Home office (recorded)', money(T.homeOffice), 'deductible share set on Form 8829') + '</div>' +
       card('Estimated payment dates', (T.deadlines || []).length, '<ul class="list">' + ((T.deadlines || []).map((d) => '<li><div class="li-main"><div class="li-title">' + esc(d.q) + ' · ' + esc(dL(d.date)) + ', ' + d.date.slice(0, 4) + '</div></div><div class="li-right ' + (d === nx ? 'neg' : '') + '" style="font-size:13px">' +
         (d.date < t ? 'passed' : d === nx ? 'next' : 'in ' + daysUntil(d.date) + ' days') + '</div></li>').join('') || '<li><div class="empty">No dates on file for this year.</div></li>') + '</ul><p class="note">Federal Form 1040-ES dates. Kansas has its own estimates; confirm with your CPA.</p>') +
-      card('Set-aside log', (T.setAside || []).length, ((T.setAside || []).slice().reverse().map((s) => '<div class="task"><div class="li-main"><div class="t">' + esc(money2(s.amount)) + '</div><div class="m">' + esc(dL(s.date) + (s.note ? ' · ' + s.note : '')) + '</div></div></div>').join('') || '<div class="empty">Log each transfer to your tax savings account with +.</div>')) +
+      (T.setAsideBank ? card('Tax savings account', '', '<div class="row"><span style="flex:1">' + esc(T.setAsideBank.account) + '</span><b>' + esc(money2(T.setAsideBank.balance)) + '</b></div><p class="note">Moved in this year: ' + esc(money2(T.setAsideBank.net)) + ' (interest left out). This counts as “set aside so far” automatically; no need to log transfers by hand.</p>' +
+        (T.setAsideBank.moves.length ? '<ul class="list">' + T.setAsideBank.moves.map((m) => li(money2(m.amount), dL(m.date) + ' · ' + m.text, '', m.amount < 0 ? 'neg' : 'pos')).join('') + '</ul>' : '')) : '') +
+      card(T.setAsideBank ? 'Older hand-logged set-asides' : 'Set-aside log', (T.setAside || []).length, ((T.setAside || []).slice().reverse().map((s) => '<div class="task"><div class="li-main"><div class="t">' + esc(money2(s.amount)) + '</div><div class="m">' + esc(dL(s.date) + (s.note ? ' · ' + s.note : '')) + '</div></div></div>').join('') || '<div class="empty">Log each transfer to your tax savings account with +.</div>')) +
       card('Schedule C so far', '', '<ul class="list">' + income.map(lineRow).join('') + tot('Gross income', T.income - T.contra) + exp.map(lineRow).join('') + tot('Total expenses', T.expenses) +
         (T.meals ? '<li><div class="li-main"><div class="li-meta">Less 50% of meals</div></div><div class="li-right note">−' + esc(money2(T.meals / 2)) + '</div></li>' : '') + tot('Net profit', T.net, T.net < 0 ? 'neg' : 'pos') + '</ul>' +
         '<p class="note">From the Ledger’s Sched C Line column.' + (T.equipment ? ' Depreciable equipment (' + esc(money(T.equipment)) + ') is shown at cost; your CPA sets the Line 13 amount.' : '') + (T.carTruck ? '' : ' Mileage isn’t in the Ledger yet; the miles card above estimates it.') + '</p>') +
@@ -2996,7 +3075,7 @@
   }
   function removedView() {
     const H = (gigsData.hidden || []).slice().reverse();
-    return '<p class="note">Hidden from the dashboard. Their calendar events are still there.</p>' + card('Removed gigs', H.length, H.map((h) => '<div class="task"><div class="li-main"><div class="t" style="color:var(--muted)">' + esc(h.title) + '</div><div class="m"><span>' + esc(dL(h.date)) + '</span>' + (h.client ? '<span>' + esc(h.client) + '</span>' : '') + '</div></div>' +
+    return '<p class="note">Hidden from the app. Their calendar events are still there.</p>' + card('Removed gigs', H.length, H.map((h) => '<div class="task"><div class="li-main"><div class="t" style="color:var(--muted)">' + esc(h.title) + '</div><div class="m"><span>' + esc(dL(h.date)) + '</span>' + (h.client ? '<span>' + esc(h.client) + '</span>' : '') + '</div></div>' +
       '<button class="btn ghost small" data-gx="restore" data-id="' + esc(h.id) + '">Restore</button></div>').join('') || '<div class="empty">Nothing removed.</div>');
   }
 
@@ -3009,15 +3088,15 @@
       h += '<div><b class="' + (g.status === 'Paid' ? 'pos' : '') + '">' + esc(money2(g.paidAmount || 0)) + ' received</b>' + (g.pay ? ' <span class="note">of ' + esc(money2(g.pay)) + '</span>' : '') + '</div>' +
         (g.status === 'Partial' ? '<div class="note" style="color:var(--blue)">' + esc(money2(left)) + ' still owed</div>' : '') +
         (g.pay && g.paidAmount > g.pay + 0.005 ? '<div class="note">' + esc(money2(g.paidAmount - g.pay)) + ' over the agreed pay (tip or extra?)</div>' : '') +
-        P.map((p) => '<div class="task"><div class="li-main">' + (p.missing ? '<div class="t neg">Ledger row ' + p.row + ' not found</div>' : '<div class="t">' + esc(money2(p.amount)) + ' · ' + esc(dL(p.date)) + (p.vendor ? ' · ' + esc(p.vendor) : '') + '</div><div class="m">Row ' + p.row + (p.method ? ' · ' + esc(p.method) : '') + (p.description ? ' · ' + esc(String(p.description).slice(0, 80)) : '') + '</div>') +
-          '</div><button class="btn ghost small" data-gx="unlink" data-id="' + id + '" data-row="' + p.row + '">Unlink</button></div>').join('');
+        P.map((p) => '<div class="task"><div class="li-main">' + (p.missing ? '<div class="t neg">Ledger row ' + esc(p.id || p.row) + ' not found</div>' : '<div class="t">' + esc(money2(p.amount)) + ' · ' + esc(dL(p.date)) + (p.vendor ? ' · ' + esc(p.vendor) : '') + '</div><div class="m">' + esc(p.id || ('Row ' + p.row)) + (p.method ? ' · ' + esc(p.method) : '') + (p.description ? ' · ' + esc(String(p.description).slice(0, 80)) : '') + '</div>') +
+          '</div><button class="btn ghost small" data-gx="unlink" data-id="' + id + '" data-row="' + esc(p.id || p.row) + '">Unlink</button></div>').join('');
     }
     if (g.status === 'Removed' && !P.length) h += '<div class="note">This gig is removed, so payments can’t be linked.</div>';
     else {
       const sugg = g.suggest || [];
       if (sugg.length) h += '<div class="note" style="margin-top:8px">' + (P.length ? 'More Ledger entries that might belong to this gig:' : 'Looks like it might be one of these Ledger entries:') + '</div>' +
         sugg.map((s) => '<div class="task"><div class="li-main"><div class="t">' + esc(money2(s.amount)) + ' · ' + esc(s.vendor || 'Unknown') + ' · ' + esc(dL(s.date)) + '</div><div class="m">' + esc(String(s.description || '').slice(0, 110)) + '</div></div>' +
-          '<button class="btn small" data-gx="link" data-id="' + id + '" data-row="' + s.row + '">Link</button></div>').join('');
+          '<button class="btn small" data-gx="link" data-id="' + id + '" data-row="' + esc(s.id || s.row) + '">Link</button></div>').join('');
       else if (!P.length) h += worked ? '<div class="note">No matching payment in the Ledger yet.</div>' : '<div class="note">Got a deposit? Add it to the Ledger, then link it here. The rest stays due after the gig.</div>';
       h += '<button class="btn ghost small" data-gx="pick" data-id="' + id + '" style="margin-top:8px">' + (P.length ? 'Link another Ledger payment' : worked ? 'Link a Ledger payment' : 'Link a deposit from the Ledger') + '</button>';
     }
@@ -3032,40 +3111,40 @@
     const linked = [];
     if (P.length || g.paidDate) linked.push('payment'); if (g.invoice) linked.push('invoice ' + g.invoice); if (g.miles) linked.push(g.miles + ' mi of mileage');
     h += '<div class="card"><h2>Remove gig</h2>' + (linked.length ? '<p class="note" style="color:var(--amber)">This gig has a linked ' + esc(linked.join(', ')) + '. Those stay in the Ledger / Invoices / Mileage log either way; only the gig itself goes away.</p>' : '') +
-      (g.onCal === 'No' ? '<p class="note">The calendar event is already gone. Remove the leftover gig from the dashboard.</p><button class="btn ghost small" data-gx="remove" data-mode="row" data-id="' + id + '">Remove gig</button>'
-        : '<p class="note"><b>Hide from dashboard</b> keeps the event on your calendar but drops the gig from Gigs, Owed, Clients and totals. You can bring it back from Removed.<br><b>Delete from calendar</b> also deletes the event from your calendar.</p>' +
-          '<div class="row"><button class="btn ghost small" data-gx="remove" data-mode="hide" data-id="' + id + '">Hide from dashboard</button><button class="btn ghost small" style="color:var(--red)" data-gx="remove" data-mode="calendar" data-id="' + id + '">Delete from calendar</button></div>') + '</div>';
+      (g.onCal === 'No' ? '<p class="note">The calendar event is already gone. Remove the leftover gig here.</p><button class="btn ghost small" data-gx="remove" data-mode="row" data-id="' + id + '">Remove gig</button>'
+        : '<p class="note"><b>Hide from the app</b> keeps the event on your calendar but drops the gig from Gigs, Owed, Clients and totals. You can bring it back from Removed.<br><b>Delete from calendar</b> also deletes the event from your calendar.</p>' +
+          '<div class="row"><button class="btn ghost small" data-gx="remove" data-mode="hide" data-id="' + id + '">Hide from the app</button><button class="btn ghost small" style="color:var(--red)" data-gx="remove" data-mode="calendar" data-id="' + id + '">Delete from calendar</button></div>') + '</div>';
     return h;
   }
   async function pickLedgerPay(id, q) {
     const g = findGig(id); if (!g) return;
     if (!ledgerCache) { openSheet('<div id="gxSheet"><div class="empty">Loading the Ledger…</div></div>'); try { ledgerCache = await call('getLedger'); } catch (e) { if (handleAuthError(e)) return; openSheet('<div id="gxSheet"><div class="err">' + esc(e.message) + '</div><button class="btn ghost" data-gx="back" data-id="' + esc(id) + '">Back</button></div>'); return; } }
     const used = gigsData.usedRows || {}; q = (q || '').toLowerCase();
-    const inc = (ledgerCache || []).filter((x) => x.type === 'Income' && !used[String(x.row)]).filter((x) => !q || [x.vendor, x.description, x.amount, x.date, x.row].join(' ').toLowerCase().indexOf(q) > -1)
+    const inc = (ledgerCache || []).filter((x) => x.type === 'Income' && !used[String(x.row)] && !(x.id && used[x.id])).filter((x) => !q || [x.vendor, x.description, x.amount, x.date, x.id].join(' ').toLowerCase().indexOf(q) > -1)
       .sort((a, b) => Math.abs(daysBetween(g.date, a.date)) - Math.abs(daysBetween(g.date, b.date))).slice(0, 40);
-    const listHtml = inc.map((x) => '<div class="task" data-gx="link" data-id="' + esc(id) + '" data-row="' + x.row + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(money2(x.amount)) + ' · ' + esc(x.vendor || 'Unknown') + '</div>' +
-      '<div class="m"><span>' + esc(dL(x.date)) + '</span><span>Row ' + x.row + '</span><span>' + esc(x.division || '') + '</span></div>' + (x.description ? '<div class="m">' + esc(String(x.description).slice(0, 100)) + '</div>' : '') + '</div><span class="badge">Link</span></div>').join('') || '<div class="empty">No unlinked income rows match.</div>';
+    const listHtml = inc.map((x) => '<div class="task" data-gx="link" data-id="' + esc(id) + '" data-row="' + esc(x.id || x.row) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(money2(x.amount)) + ' · ' + esc(x.vendor || 'Unknown') + '</div>' +
+      '<div class="m"><span>' + esc(dL(x.date)) + '</span><span>' + esc(x.id || 'Row ' + x.row) + '</span><span>' + esc(x.division || '') + '</span></div>' + (x.description ? '<div class="m">' + esc(String(x.description).slice(0, 100)) + '</div>' : '') + '</div><span class="badge">Link</span></div>').join('') || '<div class="empty">No unlinked income rows match.</div>';
     if ($('lpList')) { $('lpList').innerHTML = listHtml; return; }
     openSheet('<div id="gxSheet"><h3>Link a Ledger payment</h3><p class="note">Income rows not tied to another gig, closest to ' + esc(dL(g.date)) + ' first. You can link as many as you need.</p>' +
-      '<input type="text" id="lpQ" placeholder="Search name, amount, date or row #"><div class="card" id="lpList">' + listHtml + '</div><button class="btn ghost" data-gx="back" data-id="' + esc(id) + '">Back</button></div>');
+      '<input type="text" id="lpQ" placeholder="Search name, amount, date or L-number"><div class="card" id="lpList">' + listHtml + '</div><button class="btn ghost" data-gx="back" data-id="' + esc(id) + '">Back</button></div>');
     $('lpQ').oninput = (e) => { clearTimeout(window._lpT); window._lpT = setTimeout(() => pickLedgerPay(id, e.target.value), 250); };
   }
   async function gxAction(b) {
-    const act = b.dataset.gx, id = b.dataset.id, row = Number(b.dataset.row);
+    const act = b.dataset.gx, id = b.dataset.id, row = /^L-/.test(b.dataset.row || '') ? b.dataset.row : Number(b.dataset.row);
     const confirmTwice = (key, msg) => { if (b.dataset.armed === key) return true; b.dataset.armed = key; const l = b.textContent; b.textContent = 'Tap again'; toast(msg); setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = l; } }, 4000); return false; };
     const reopen = async (msg, also) => { const calls = [{ fn: 'getGigs' }].concat(also || []); const r = await batch(calls); if (r[0].ok) Object.assign(gigsData, { gigs: r[0].data.gigs || [], hidden: r[0].data.hidden || [], usedRows: r[0].data.usedRows || {}, colors: r[0].data.colors || gigsData.colors });
       renderGigs(); updateGigDot(); if (id && findGig(id) && !also) openGig(id); else closeSheet(); if (msg) toast(msg); };
     try {
       if (act === 'back') { openGig(id); return; }
       if (act === 'pick') { pickLedgerPay(id); return; }
-      if (act === 'link') { b.disabled = true; await call('linkGigPayment', [id, row]); ledgerCache = null; await reopen('Linked Ledger row ' + row); return; }
-      if (act === 'unlink') { if (!confirmTwice('u' + row, 'Tap again to unlink row ' + row + '. The Ledger row stays as is.')) return; await call('unlinkGigPayment', [id, row]); await reopen('Unlinked row ' + row); return; }
+      if (act === 'link') { b.disabled = true; await call('linkGigPayment', [id, row]); ledgerCache = null; await reopen('Linked ' + (/^L-/.test(String(row)) ? row : 'row ' + row)); return; }
+      if (act === 'unlink') { if (!confirmTwice('u' + row, 'Tap again to unlink ' + row + '. The Ledger row stays as is.')) return; await call('unlinkGigPayment', [id, row]); await reopen('Unlinked ' + row); return; }
       if (act === 'addTrip') { const miles = $('gdMiles').value; if (!(Number(miles) > 0)) { toast('Enter the miles driven'); return; } b.disabled = true; await call('logGigMileage', [id, { miles, start: $('gdStart').value.trim() }]); X.tax = null; await reopen(miles + ' miles added'); return; }
       if (act === 'saveTrip') { const miles = $('trMi' + row).value; if (!(Number(miles) > 0)) { toast('Enter the miles, or tap Remove'); return; } b.disabled = true; await call('updateGigTrip', [id, row, { miles, start: $('trSt' + row).value, destination: $('trDe' + row).value }]); X.tax = null; await reopen('Trip updated'); return; }
       if (act === 'rmTrip') { if (!confirmTwice('t' + row, 'Tap Remove again to delete this trip from the Mileage tab')) return; await call('removeGigTrip', [id, row]); X.tax = null; await reopen('Trip removed'); return; }
       if (act === 'remove') {
         const mode = b.dataset.mode;
-        if (!confirmTwice('r' + mode, mode === 'calendar' ? 'Tap again to delete this event from your calendar and remove the gig' : mode === 'hide' ? 'Tap again to hide this gig from the dashboard' : 'Tap again to remove this gig')) return;
+        if (!confirmTwice('r' + mode, mode === 'calendar' ? 'Tap again to delete this event from your calendar and remove the gig' : mode === 'hide' ? 'Tap again to hide this gig from the app' : 'Tap again to remove this gig')) return;
         await call('removeGig', [id, mode]); closeSheet(); await reopen(mode === 'hide' ? 'Hidden. Bring it back from Removed' : mode === 'calendar' ? 'Deleted from calendar and removed' : 'Gig removed', []); return;
       }
       if (act === 'restore') { b.disabled = true; await call('restoreGig', [id]); await reopen('Gig restored', []); return; }
@@ -5340,6 +5419,8 @@
       if (!r[0].ok) throw new Error(r[0].error);
       ovwData = { m: r[0].data || {}, divisions: (r[1].ok && r[1].data && r[1].data.divisions) || [] };
       renderOverview();
+      if (!FIN.data) call('bfGetFinance').then((d) => { FIN.data = d; if (moneyView === 'ovw') renderOverview(); }).catch(() => {});
+      refreshReviewCount().then(() => { if (moneyView === 'ovw') renderOverview(); });
     } catch (e) { if (handleAuthError(e)) return; $('ovwErr').textContent = navigator.onLine === false ? 'You’re offline.' : e.message; }
   }
   function ovwTotals(ym) {
@@ -5360,7 +5441,12 @@
       return '<tr data-ovdiv="' + esc(d) + '"><td>' + esc(d) + '</td><td>' + money(x.inc) + '</td><td>' + money(x.exp) + '</td><td class="' + (n < 0 ? 'neg' : 'pos') + '">' + money(n) + '</td></tr>'; }).join('');
     const bills = (M.bills || []).filter((b) => b.days != null && b.days <= 30).sort((a, b) => a.days - b.days);
     const k = (l, v, s, cls, act) => '<div class="okpi' + (act ? ' tap' : '') + '"' + (act ? ' data-ova="' + act + '"' : '') + '><div class="l">' + l + '</div><div class="v ' + (cls || '') + '">' + v + '</div><div class="s">' + s + '</div></div>';
-    $('ovwBody').innerHTML = '<div class="row" style="margin:4px 2px 10px"><div class="group-h" style="margin:0;flex:1">Month</div><select id="ovwSel" style="width:auto;margin:0">' + months.slice().reverse().map((m) => '<option value="' + m + '"' + (m === sel ? ' selected' : '') + '>' + esc(ymLabelM(m)) + '</option>').join('') + '</select></div>' +
+    const F = FIN.data, RQ = REV.data;
+    const cash = F && F.accounts && F.accounts.length ? '<div class="ogrid" style="margin-bottom:10px">' +
+      k('Cash in the bank', money(F.combined.actual), esc(F.accounts.length + ' account' + (F.accounts.length === 1 ? '' : 's') + ' · synced ' + (F.lastSync || 'never')), '', 'bank') +
+      k('To review', RQ ? esc(RQ.count) : '…', RQ ? esc(RQ.bank.length + ' bank · ' + RQ.flags.length + ' flag' + (RQ.flags.length === 1 ? '' : 's') + ' · ' + RQ.needAccount.length + ' need' + (RQ.needAccount.length === 1 ? 's' : '') + ' an account') : 'checking', RQ && RQ.count ? 'warn' : 'pos', 'rev') + '</div>' +
+      '<div class="card" style="margin:0 0 10px"><ul class="list">' + F.accounts.map((a) => li(a.name, a.type || '', money2(a.actual), '')).join('') + '</ul></div>' : '';
+    $('ovwBody').innerHTML = cash + '<div class="row" style="margin:4px 2px 10px"><div class="group-h" style="margin:0;flex:1">Month</div><select id="ovwSel" style="width:auto;margin:0">' + months.slice().reverse().map((m) => '<option value="' + m + '"' + (m === sel ? ' selected' : '') + '>' + esc(ymLabelM(m)) + '</option>').join('') + '</select></div>' +
       '<div class="ogrid">' + k('Money in', money(cur.inc), esc(ymLabelM(sel)), 'pos') + k('Money out', money(cur.exp), esc(ymLabelM(sel)), 'neg') + k('Net', money(cur.net), esc(ymLabelM(sel)), cur.net < 0 ? 'neg' : 'pos') +
         k('Net ' + esc(yr) + ' to date', money(ytd), money(yi) + ' in · ' + money(ye) + ' out', ytd < 0 ? 'neg' : '') +
         k('Tax set-aside target', money(reserve), pct + '% of ' + esc(yr) + ' net · tap to change', '', 'tax') +
@@ -5378,6 +5464,8 @@
     const a = e.target.closest('[data-ova]'); if (!a) return;
     if (a.dataset.ova === 'tax') settingsSheet();
     else if (a.dataset.ova === 'inv') setMoneyView('inv');
+    else if (a.dataset.ova === 'bank') setMoneyView('btx');
+    else if (a.dataset.ova === 'rev') setMoneyView('rev');
     else if (a.dataset.ova === 'flags') { ledF = { q: '', month: '', division: '', type: '' }; ledFilter = 'flags'; setMoneyView('led'); }
   });
   $('ovwBody').addEventListener('change', (e) => { if (e.target.id === 'ovwSel') { ovwMonth = e.target.value; renderOverview(); } });
@@ -6018,8 +6106,10 @@
   // Two sides + cross-check: Ledger (your system) vs Bank (SimpleFIN / CSV), matches, flags, month close.
   // Server actions: bfGetFinance, bfConnect, bfDisconnect, bfSetSetting, bfUpdateBankRow, bfDecideMatch,
   // bfLinkManual, bfResolveFlag, bfSetMonthStatus, bfSetAccount, bfRunNow, bfLedgerList (all admin-only).
-  const FIN = { data: null, sub: 'ovw', ledger: null, pick: null, busy: false };
-  const FIN_DIVS = ['General / LLC', 'SG Productions', 'Stage Garrett AV', 'Twisted Dragon', 'Alternative Media', 'Stage Garrett Publishing', 'Soundwave Source'];
+  const FIN = { data: null, sub: 'close', ledger: null, pick: null, busy: false };
+  // Divisions and categories come from the Ledger (one list everywhere).
+  const finDivs = () => (FIN.data && FIN.data.divisions && FIN.data.divisions.length ? FIN.data.divisions : (gigsData && gigsData.divisions) || ['General / LLC', 'SG Productions', 'Stage Garrett AV', 'Twisted Dragon', 'Stage Garrett Publishing']);
+  const finCats = (sign) => ((FIN.data && FIN.data.categories) || []).filter((c) => sign > 0 ? !/^expense|home office/i.test(c.type || '') : !/^income|contra/i.test(c.type || '')).map((c) => c.cat);
   const finMoney = (n) => (n === null || n === undefined || n === '') ? '—' : money2(n);
   const finSign = (n) => (Number(n) || 0) < 0 ? 'neg' : 'pos';
   const finOk = (d) => d === null || d === undefined ? 'warn' : Math.abs(d) <= (FIN.data ? FIN.data.settings.mismatch_tolerance : 0.01) ? 'pos' : 'neg';
@@ -6033,63 +6123,22 @@
 
   function renderFinance() {
     const D = FIN.data; if (!D) return;
-    const subs = [['ovw', 'Overview'], ['xc', 'Cross-Check' + (D.flags.length + D.proposals.length ? ' · ' + (D.flags.length + D.proposals.length) : '')], ['bank', 'Bank'], ['close', 'Month Close'], ['set', 'Settings']];
-    let h = '<div class="chips" id="finChips">' + subs.map((s) => '<button class="chip' + (FIN.sub === s[0] ? ' on' : '') + '" data-fin-sub="' + s[0] + '">' + esc(s[1]) + '</button>').join('') + '</div>';
+    let h = '';
     if (!D.connected) h += '<div class="card"><h2><span>Connect bank</span><span class="warn">not connected</span></h2>' +
       '<p class="note">In SimpleFIN Bridge, connect your accounts, then create a <b>Setup Token</b> and paste it here. It can be used once; the app stores only the private access it returns, never the token.</p>' +
       '<input type="text" id="finToken" autocomplete="off" spellcheck="false" placeholder="Paste Setup Token">' +
       '<div class="row" style="margin-top:8px"><button class="btn" data-fin="connect">Connect</button></div><div class="err" id="finConnErr"></div></div>';
-    if (FIN.sub === 'ovw') h += finOverview(D);
-    if (FIN.sub === 'xc') h += finCross(D);
     if (FIN.sub === 'bank') h += finBank(D);
     if (FIN.sub === 'close') h += finClose(D);
     if (FIN.sub === 'set') h += finSettings(D);
     $('finBody').innerHTML = h;
   }
 
-  function finOverview(D) {
-    const c = D.combined, m = D.month;
-    const kpi = (l, v, s, cls) => '<div class="card" style="margin:0"><div class="note">' + esc(l) + '</div><div class="stat"><div class="v ' + (cls || '') + '">' + esc(v) + '</div></div><div class="note">' + s + '</div></div>';
-    const diff = c.expected === null ? null : Math.round((c.actual - c.expected) * 100) / 100;
-    const netBank = m.bankIn - m.bankOut, netLed = m.ledgerIn - m.ledgerOut;
-    let h = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0">' +
-      kpi('In the bank (all accounts)', finMoney(c.actual), esc(D.accounts.length + ' account' + (D.accounts.length === 1 ? '' : 's'))) +
-      kpi('Ledger expects', finMoney(c.expected), c.expected === null ? 'Set starting balances in Settings' : '<span class="' + finOk(diff) + '">' + (diff === 0 ? 'Matches ✓' : esc(money2(diff)) + ' off') + '</span>') +
-      kpi('This month · bank', money(netBank), esc(money(m.bankIn) + ' in · ' + money(m.bankOut) + ' out'), finSign(netBank)) +
-      kpi('This month · ledger', money(netLed), esc(money(m.ledgerIn) + ' in · ' + money(m.ledgerOut) + ' out'), finSign(netLed)) +
-      '<div class="card" style="margin:0;cursor:pointer" data-fin-sub="xc"><div class="note">Open flags</div><div class="stat"><div class="v ' + (D.flags.length ? 'neg' : 'pos') + '">' + D.flags.length + '</div></div><div class="note">' + D.proposals.length + ' proposed match' + (D.proposals.length === 1 ? '' : 'es') + ' to review</div></div>' +
-      kpi('Tax set-aside (' + D.taxPct + '%)', money(Math.max(0, netLed) * D.taxPct / 100), 'of this month’s ledger net') + '</div>';
-    h += card('Accounts', D.accounts.length, D.accounts.length ? '<ul class="list">' + D.accounts.map((a) => '<li><div class="li-main"><div class="li-title">' + esc(a.name) + '</div><div class="li-meta">' + esc(a.type || '') + ' · ledger expects ' + esc(finMoney(a.expected)) + '</div></div><div class="li-right"><div style="font-weight:700">' + esc(money2(a.actual)) + '</div><div class="note ' + finOk(a.diff) + '">' + (a.diff === null ? 'no start bal.' : a.diff === 0 || Math.abs(a.diff) <= D.settings.mismatch_tolerance ? 'matched' : esc(money2(a.diff))) + '</div></div></li>').join('') + '</ul>'
-      : '<div class="empty">No accounts yet. Connect SimpleFIN above, or drop CSV exports in the Bank CSV Inbox folder.</div>');
-    h += '<div class="row" style="margin:8px 0"><button class="btn ghost small" data-fin="run">Sync now</button><span class="note" style="flex:1;text-align:right">Last sync: ' + esc(D.lastSync || 'never') + '</span></div>' +
-      '<p class="note" style="margin:12px 4px">Bank side is read-only from your banks. Nothing here can move money.</p>';
-    return h;
-  }
-
-  function finCross(D) {
-    let h = card('Flags', D.flags.length, D.flags.length ? D.flags.map((f) => '<div class="task"><div class="li-main"><div class="t ' + (f.Type === 'Needs starting balance' ? 'warn' : 'neg') + '">' + esc(f.Type) + (f['Account ID'] ? ' · ' + esc(finAcctName(f['Account ID'])) : '') + '</div>' +
-      '<div class="m">' + (f.Type === 'Needs starting balance' ? '' : 'Expected ' + esc(finMoney(f.Expected)) + ' · actual ' + esc(finMoney(f.Actual)) + ' · off ' + esc(finMoney(f.Difference)) + '<br>') + esc(f['Proposed Fix'] || '') + '</div></div>' +
-      '<div class="li-right"><button class="btn ghost small" data-fin="resolve" data-id="' + esc(f['Flag ID']) + '">Resolve</button></div></div>').join('') : '<div class="empty">Nothing flagged. Bank and ledger agree within ' + esc(money2(D.settings.mismatch_tolerance)) + '.</div>');
-    h += card('Proposed matches', D.proposals.length, D.proposals.length ? D.proposals.map((p) => {
-      const bank = String(p['Bank Txn IDs']).split(/,\s*/).map(finTxn).filter(Boolean);
-      const off = Math.abs(Number(p.Difference) || 0) > D.settings.mismatch_tolerance;
-      return '<div class="task"><div class="li-main"><div class="t">' + esc(p['Match Type']) + ' · ' + esc(p['Match ID']) + '</div><div class="m">' +
-        bank.map((b) => esc(dL(b['Posted Date']) + ' · ' + (b.Vendor || b.Payee || b.Description || '') + ' · ' + money2(b.Amount))).join('<br>') +
-        (p['Ledger IDs'] ? '<br>Ledger ' + esc(p['Ledger IDs']) + ' = ' + esc(money2(p['Ledger Total'])) : '') +
-        (off ? '<br><span class="neg">Off by ' + esc(money2(p.Difference)) + '</span>' : '') + '<br>' + esc(p.Notes || '') + '</div></div>' +
-        '<div class="li-right" style="display:flex;flex-direction:column;gap:6px"><button class="btn small" data-fin="approve" data-id="' + esc(p['Match ID']) + '">Approve</button><button class="btn ghost small" data-fin="reject" data-id="' + esc(p['Match ID']) + '">Reject</button></div></div>';
-    }).join('') : '<div class="empty">No proposals waiting.</div>');
-    const un = D.unmatched.filter((r) => r['Match Status'] !== 'Personal' && r['Match Status'] !== 'Ignore');
-    h += card('Unmatched bank transactions', un.length, un.length ? un.slice(0, 80).map((r) => '<div class="task"><div class="li-main"><div class="t ' + finSign(r.Amount) + '">' + esc(money2(r.Amount)) + '</div><div class="m">' + esc(dL(r['Posted Date']) + ' · ' + finAcctName(r['Account ID']) + ' · ' + (r.Vendor || r.Payee || r.Description || '')) + '</div></div>' +
-      '<div class="li-right"><button class="btn ghost small" data-fin="link" data-id="' + esc(r['Txn ID']) + '">Link</button></div></div>').join('') : '<div class="empty">Every bank transaction is matched, a transfer, or marked personal.</div>');
-    return h;
-  }
-
   function finBank(D) {
     const rows = D.bank;
     return card('Bank transactions', rows.length, rows.length ? rows.map((r) => '<div class="task" data-fin-txn="' + esc(r['Txn ID']) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(r.Vendor || r.Payee || r.Description || '(no description)') + '</div>' +
       '<div class="m">' + esc(dL(r['Posted Date']) + ' · ' + finAcctName(r['Account ID']) + ' · ' + (r.Division || 'no division') + (r.Category ? ' · ' + r.Category : '') + ' · ' + (r['Match Status'] || 'Unmatched') + (String(r.Pending).toUpperCase() === 'TRUE' ? ' · pending' : '')) + '</div></div>' +
-      '<div class="li-right ' + finSign(r.Amount) + '" style="font-weight:700">' + esc(money2(r.Amount)) + '</div></div>').join('') + '<p class="note">Newest 300. Tap a row to change its division, category, tags or notes. The bank’s own data is never changed.</p>'
+      '<div class="li-right ' + finSign(r.Amount) + '" style="font-weight:700">' + esc(money2(r.Amount)) + '</div></div>').join('') + '<p class="note">Newest 300. Tap a row to change its division, category, tags or notes, or mark it a transfer, personal or ignored. The bank’s own data is never changed. To sort new items, use To review.</p>'
       : '<div class="empty">No bank transactions yet.</div>');
   }
 
@@ -6107,7 +6156,7 @@ function finClose(D) {
     '<div class="li-meta">' + esc(r.tied + ' of ' + r.accounts + ' accounts tied out') + (r.locked ? ' · locked ' + esc(r.lockedAt) : r.blockers ? ' · ' + r.blockers + ' to do' : '') + '</div></div>' +
     '<div class="li-right"><div class="' + (MC_CLS[r.status] || '') + '" style="font-weight:700">' + (r.locked ? '🔒 ' : '') + esc(r.status) + '</div>' +
     (r.totalDiff ? '<div class="note neg">off ' + esc(money2(r.totalDiff)) + '</div>' : '') + '</div></li>').join('') + '</ul></div>' +
-    '<p class="note" style="margin:8px 4px">Each month: set the opening balance, sort every bank and ledger item, enter the statement ending balance, then lock. A locked month can’t be edited again; corrections go in the current open month.</p>';
+    '<p class="note" style="margin:8px 4px">Each month: set the opening balance, sort every bank and ledger item, enter the statement ending balance, then lock. To fix a locked month, open it and tap Reopen; the reason is logged in History.</p>';
 }
 
 async function mcLoad(m) {
@@ -6127,7 +6176,7 @@ function mcItem(x, acct, locked) {
   if (!locked) {
     if (!x.ok) {
       if (x.proposed) btns.push(d('mcGoXc', 'Review in Cross-Check', ''));
-      else if (x.type === 'Bank' && !x.lateFrom) btns.push(d('mcLink', 'Link', ''), d('mcNew', 'New ledger row'), d('mcAdj', 'Adjustment'));
+      else if (x.type === 'Bank' && !x.lateFrom) btns.push(d('mcLink', 'Link', ''), d('mcNew', 'New ledger row'), d('mcXfer', 'Transfer'), d('mcIgnore', 'Ignore'), d('mcAdj', 'Adjustment'));
       else if (x.type === 'Bank') btns.push(d('mcAdj', 'Adjustment', ''));
       else if (x.type === 'Ledger') btns.push(d('mcTransit', 'In transit', ''), d('mcNotBank', 'Not at the bank'));
       else if (x.type === 'Bill') btns.push(d('mcNoBill', 'Not billed this month', ''));
@@ -6149,7 +6198,8 @@ function mcWorkspace() {
   if (W.error) return h + '<div class="card"><div class="err">' + esc(W.error) + '</div></div>';
   const L = W.locked;
   h += '<div class="card"><h2><span>' + esc(W.label) + '</span><span class="' + (MC_CLS[W.status] || '') + '">' + (L ? '🔒 ' : '') + esc(W.status) + '</span></h2>' +
-    '<p class="note">' + esc(W.tied + ' of ' + W.accountsCount + ' accounts tied out') + (L ? ' · locked ' + esc(W.lockedAt) + '. Nothing in this month can be changed.' : '') + '</p></div>';
+    '<p class="note">' + esc(W.tied + ' of ' + W.accountsCount + ' accounts tied out') + (L ? ' · locked ' + esc(W.lockedAt) + '. Nothing in this month can be changed unless you reopen it.' : '') + '</p>' +
+    (L ? '<button class="btn ghost small" data-fin="mcReopen">Reopen this month…</button>' : '') + '</div>';
   const tabs = W.accounts.map((a, i) => [i, a.name.replace(/^Business (Basic |Advantage )?/, '') + (a.tiedOut ? ' ✓' : a.unresolved ? ' · ' + a.unresolved : '')]);
   const extra = W.review.length + W.late.length;
   if (extra) tabs.push(['m', 'Month items' + (W.review.concat(W.late).filter((x) => !x.ok).length ? ' · ' + W.review.concat(W.late).filter((x) => !x.ok).length : '')]);
@@ -6182,7 +6232,7 @@ function mcWorkspace() {
 
   if (!L) {
     h += '<div class="card"><h2><span>Lock ' + esc(W.label) + '</span></h2>' + (W.canLock
-      ? '<p class="note">Every account ties out. Locking saves this month for good: no edits to its ledger rows, bank rows or decisions afterwards.</p><button class="btn' + (FIN.mc.armed ? '' : ' ghost') + '" data-fin="mcLock" style="width:100%">' + (FIN.mc.armed ? 'Tap again to lock for good' : '🔒 Lock ' + esc(W.label)) + '</button>'
+      ? '<p class="note">Every account ties out. Locking freezes this month’s ledger rows, bank rows and decisions. You can reopen it later with a logged reason.</p><button class="btn' + (FIN.mc.armed ? '' : ' ghost') + '" data-fin="mcLock" style="width:100%">' + (FIN.mc.armed ? 'Tap again to lock for good' : '🔒 Lock ' + esc(W.label)) + '</button>'
       : '<ul class="list">' + W.blockers.map((b) => '<li><div class="li-main"><div class="li-meta">' + esc(b) + '</div></div></li>').join('') + '</ul>') + '<div class="err" id="mcErr"></div></div>';
   }
   return h;
@@ -6253,7 +6303,7 @@ function mcNewSheet(x) {
   FIN.mc.pending = { txn: x.ref };
   openSheet('<div id="finSheet"><h3>New ledger row · ' + esc(money2(x.amount)) + '</h3><p class="note">' + esc(dL(x.date) + ' · ' + (x.text || '') + (x.desc && x.desc !== x.text ? ' · ' + x.desc : '')) + '<br>Adds the row to the ledger and links it to this bank transaction. It’s flagged so you remember the receipt.</p>' +
     '<label class="f">Category</label><select id="mcCat"><option value="">Pick one</option>' + cats.map((c) => '<option>' + esc(c.name) + '</option>').join('') + '</select>' +
-    '<label class="f">Division</label><select id="mcDiv">' + FIN_DIVS.map((d) => '<option>' + esc(d) + '</option>').join('') + '</select>' +
+    '<label class="f">Division</label><select id="mcDiv">' + finDivs().map((d) => '<option>' + esc(d) + '</option>').join('') + '</select>' +
     '<label class="f">Vendor / payer</label><input type="text" id="mcVen" value="' + esc(x.text || '') + '">' +
     '<label class="f">Description</label><input type="text" id="mcDesc" value="' + esc(x.desc || '') + '">' +
     '<div class="err" id="finErr2"></div><div class="row"><button class="btn ghost" data-fin="close">Cancel</button><button class="btn" data-fin="mcNewSave">Add and link</button></div></div>');
@@ -6294,6 +6344,15 @@ async function mcAct(b, act, err) {
     return go('mcCreateLedgerFromBank', [M.month, M.pending.txn, { category: $('mcCat').value, division: $('mcDiv').value, vendor: $('mcVen').value.trim(), description: $('mcDesc').value.trim() }], 'Ledger row added and linked');
   }
   if (act === 'mcTransit') return go('mcDecide', [M.month, ds.acct, 'Ledger', ds.ref, 'In transit', ''], 'Marked in transit; it carries into next month');
+  if (act === 'mcXfer') return go('bfUpdateBankRow', [ds.ref, { 'Match Status': 'Transfer' }], 'Marked as a transfer between your accounts');
+  if (act === 'mcIgnore') return go('bfUpdateBankRow', [ds.ref, { 'Match Status': 'Ignore' }], 'Ignored (no ledger row needed)');
+  if (act === 'mcReopen') {
+    openSheet('<div id="finSheet"><h3>Reopen ' + esc(M.ws.label) + '?</h3><p class="note">Reopening lets you fix rows in this month. The reason and every change you make are saved in Books → History. Lock it again when you’re done. Months reopen newest first.</p>' +
+      '<label class="f">Why are you reopening it?</label><input type="text" id="mcWhy" placeholder="e.g. Shopify fee row was missing">' +
+      '<div class="err" id="finErr2"></div><div class="row"><button class="btn ghost" data-fin="close">Cancel</button><button class="btn" data-fin="mcReopenGo">Reopen</button></div></div>');
+    return;
+  }
+  if (act === 'mcReopenGo') { const why = $('mcWhy').value.trim(); if (why.length < 4) return err('Say why you’re reopening it.'); return go('mcReopenMonth', [M.month, why], M.ws.label + ' reopened'); }
   if (act === 'mcNoBill') return go('mcDecide', [M.month, ds.acct, 'Bill', ds.ref, 'Not billed this month', ''], 'Marked not billed');
   if (act === 'mcUndo') return go('mcDecide', [M.month, ds.acct, ds.t, ds.ref, '', ''], 'Undone');
   const notes = {
@@ -6324,11 +6383,15 @@ $('sheet').addEventListener('change', (e) => {
 function finSettings(D) {
     const S = D.settings;
     const num = (k, l, step, note) => '<label class="f">' + esc(l) + '</label><div class="row"><input type="text" inputmode="decimal" id="fs_' + k + '" value="' + esc(S[k]) + '" style="flex:1;margin:0"><button class="btn ghost small" data-fin="saveSetting" data-k="' + k + '">Save</button></div>' + (note ? '<p class="note">' + note + '</p>' : '');
-    let h = '<div class="card"><h2><span>Admin settings</span></h2>' +
-      num('mismatch_tolerance', 'Mismatch tolerance ($)', '0.01', 'Differences at or under this amount are not flagged.') +
-      num('match_window_days', 'Match window (days)', '1', 'Same amount and vendor within this many days.') +
-      num('multi_match_lookback_days', 'Multi-job lookback (days)', '1', 'How far back to look for jobs that one deposit could cover.') +
+    let h = '<div class="card"><h2><span>Bank sync</span></h2><div class="row"><button class="btn ghost small" data-fin="run">Sync now</button><span class="note" style="flex:1;text-align:right">Last sync: ' + esc(D.lastSync || 'never') + '</span></div>' +
       num('sync_hour', 'Daily sync hour (0–23, Central)', '1') + '</div>';
+    h += '<div class="card"><h2><span>Rules</span><span>' + ((FIN.rules || []).length) + '</span></h2><p class="note">When a bank description contains the words on the left, To review suggests that vendor, division and category. Add one with “Save as a rule” when you add an item.</p>' +
+      (FIN.rules ? (FIN.rules.length ? FIN.rules.map((r) => '<div class="task"><div class="li-main"><div class="t">“' + esc(r.text) + '”</div><div class="m">' + esc([r.vendor, r.division, r.category].filter(String).join(' · ') || 'vendor name only') + '</div></div><button class="btn ghost small" data-fin="delRule" data-id="' + esc(r.text) + '">Remove</button></div>').join('') : '<div class="empty">No rules yet.</div>') : '<div class="empty">Loading rules…</div>') + '</div>';
+    h += '<details class="card"><summary style="cursor:pointer;font-weight:600">Advanced matching</summary><p class="note">Only change these if matches are being missed or wrongly suggested.</p>' +
+      num('mismatch_tolerance', 'Allowed difference ($)', '0.01', 'Differences at or under this amount count as matching.') +
+      num('match_window_days', 'Match window (days)', '1', 'Same amount and vendor within this many days.') +
+      num('multi_match_lookback_days', 'Multi-job lookback (days)', '1', 'How far back to look for jobs that one deposit could cover.') + '</details>';
+    if (!FIN.rules) call('bfRules').then((r) => { FIN.rules = r || []; if (FIN.sub === 'set') renderFinance(); }).catch(() => { FIN.rules = []; });
     h += card('Accounts', D.accounts.length, D.accounts.length ? D.accounts.map((a) => '<div class="task" data-fin-acct="' + esc(a.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(a.name) + '</div><div class="m">' + esc(a.id + ' · ' + (a.type || '')) + '</div></div><div class="li-right note">Edit ›</div></div>').join('')
       : '<div class="empty">Accounts appear after the first sync.</div>');
     h += '<div class="card"><h2><span>Bank connection</span><span class="' + (D.connected ? 'pos' : 'warn') + '">' + (D.connected ? 'connected' : 'not connected') + '</span></h2>' +
@@ -6342,16 +6405,20 @@ function finSettings(D) {
 
   function finTxnSheet(id) {
     const r = finTxn(id); if (!r) return;
-    const sel = (cur) => '<select id="ftDiv"><option value="">—</option>' + FIN_DIVS.map((d) => '<option' + (d === cur ? ' selected' : '') + '>' + esc(d) + '</option>').join('') + '</select>';
-    const ms = ['Unmatched', 'Matched', 'Transfer', 'Personal', 'Ignore'];
+    const sel = (cur) => '<select id="ftDiv"><option value="">—</option>' + finDivs().map((d) => '<option' + (d === cur ? ' selected' : '') + '>' + esc(d) + '</option>').join('') + '</select>';
+    const cats = finCats(Number(r.Amount)); if (r.Category && cats.indexOf(r.Category) < 0) cats.unshift(r.Category);
+    const linkedNow = (r['Match Status'] === 'Matched' || r['Match Status'] === 'Proposed') && r['Match ID'];
+    const ms = ['Unmatched', 'Transfer', 'Personal', 'Ignore'];
+    const msLabel = { Unmatched: 'Still to sort', Transfer: 'Transfer between my accounts', Personal: 'Personal (not business)', Ignore: 'Ignore (no money moved / test)' };
     openSheet('<div id="finSheet"><h3>' + esc(money2(r.Amount)) + ' · ' + esc(dL(r['Posted Date'])) + '</h3>' +
       '<p class="note">' + esc(finAcctName(r['Account ID'])) + '<br>' + esc([r.Description, r.Payee, r.Memo].filter(Boolean).join(' · ')) + '</p>' +
       '<label class="f">Division</label>' + sel(r.Division) +
-      '<label class="f">Category</label><input type="text" id="ftCat" value="' + esc(r.Category || '') + '">' +
+      '<label class="f">Category</label><select id="ftCat"><option value="">—</option>' + cats.map((c) => '<option' + (c === r.Category ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>' +
       '<label class="f">Vendor</label><input type="text" id="ftVen" value="' + esc(r.Vendor || '') + '">' +
       '<label class="f">Tags</label><input type="text" id="ftTags" value="' + esc(r.Tags || '') + '" placeholder="comma separated">' +
       '<label class="f">Notes</label><input type="text" id="ftNotes" value="' + esc(r.Notes || '') + '">' +
-      '<label class="f">Status</label><select id="ftStat">' + ms.map((s) => '<option' + (s === (r['Match Status'] || 'Unmatched') ? ' selected' : '') + '>' + s + '</option>').join('') + '</select>' +
+      (linkedNow ? '<p class="note">' + (r['Match Status'] === 'Matched' ? 'Linked' : 'Match proposed') + ' (' + esc(r['Match ID']) + '). Unlink it in Books → Month Close to change its status.</p>' :
+        '<label class="f">Status</label><select id="ftStat">' + ms.map((s) => '<option value="' + s + '"' + (s === (r['Match Status'] || 'Unmatched') ? ' selected' : '') + '>' + msLabel[s] + '</option>').join('') + '</select>') +
       (r['Linked Ledger IDs'] ? '<p class="note">Linked to ledger ' + esc(r['Linked Ledger IDs']) + '</p>' : '') +
       '<div class="err" id="finErr2"></div><div class="row"><button class="btn ghost" data-fin="close">Cancel</button><button class="btn" data-fin="saveTxn" data-id="' + esc(id) + '">Save</button></div></div>');
   }
@@ -6390,7 +6457,7 @@ function finSettings(D) {
       '<label class="f">Type</label><select id="faType">' + ['Checking', 'Savings', 'Credit Card', 'Wallet'].map((t) => '<option' + (t === a.type ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
       '<div class="row"><div style="flex:1"><label class="f">Starting balance</label><input type="text" inputmode="decimal" id="faStart" placeholder="0.00"></div><div style="flex:1"><label class="f">As of</label><input type="date" id="faDate" value="' + esc(FIN.data.settings.history_start) + '"></div></div>' +
       '<p class="note">The account’s balance on that date (LLC formation by default). Leave blank to keep what’s saved. Credit cards: enter what you owed as a negative number.</p>' +
-      '<label class="f">Default division</label><select id="faDiv"><option value="">—</option>' + FIN_DIVS.map((d) => '<option>' + esc(d) + '</option>').join('') + '</select>' +
+      '<label class="f">Default division</label><select id="faDiv"><option value="">—</option>' + finDivs().map((d) => '<option>' + esc(d) + '</option>').join('') + '</select>' +
       '<label class="row" style="margin-top:10px;cursor:pointer"><input type="checkbox" id="faTrack" checked style="width:auto;margin:0 8px 0 0"> Track this account</label>' +
       '<div class="err" id="finErr2"></div><div class="row"><button class="btn ghost" data-fin="close">Cancel</button><button class="btn" data-fin="saveAcct" data-id="' + esc(id) + '">Save</button></div></div>');
   }
@@ -6406,7 +6473,11 @@ function finSettings(D) {
     if (act === 'close') { closeSheet(); return; }
     if (act === 'connect') { const t = ($('finToken').value || '').trim(); if (!t) return err('Paste the Setup Token first.'); b.textContent = 'Connecting…'; await run('bfConnect', [t], 'Bank connected. Running the first pull…', false); $('finToken').value = ''; b.textContent = 'Connect'; return run('bfRunNow', [], 'First pull done'); }
     if (act === 'run') { b.textContent = 'Syncing…'; return run('bfRunNow', [], 'Sync done'); }
-    if (act === 'disconnect') return run('bfDisconnect', [], 'Disconnected');
+    if (act === 'disconnect') {
+      if (b.dataset.arm !== '1') { b.dataset.arm = '1'; b.textContent = 'Tap again: the daily bank pull stops'; setTimeout(() => { if (b.isConnected) { b.dataset.arm = ''; b.textContent = 'Disconnect SimpleFIN'; } }, 5000); return; }
+      return run('bfDisconnect', [], 'Disconnected');
+    }
+    if (act === 'delRule') { return run('bfDeleteRule', [id], 'Rule removed', false).then(() => { FIN.rules = null; renderFinance(); }); }
     if (act === 'approve') return run('bfDecideMatch', [id, 'Approved'], 'Match approved');
     if (act === 'reject') return run('bfDecideMatch', [id, 'Rejected'], 'Rejected; it won’t be proposed again');
     if (act === 'resolve') return run('bfResolveFlag', [id, 'Resolved in app'], 'Flag resolved');
@@ -6414,7 +6485,7 @@ function finSettings(D) {
 if (act === 'saveSetting') { const k = b.dataset.k; return run('bfSetSetting', [k, $('fs_' + k).value], 'Saved'); }
     if (act === 'link') return finLinkSheet(id);
     if (act === 'saveLink') { if (!FIN.pick.ids.size) return err('Pick at least one ledger row.'); return run('bfLinkManual', [[FIN.pick.bank], Array.from(FIN.pick.ids), $('flNote').value.trim()], 'Linked'); }
-    if (act === 'saveTxn') return run('bfUpdateBankRow', [id, { Division: $('ftDiv').value, Category: $('ftCat').value.trim(), Vendor: $('ftVen').value.trim(), Tags: $('ftTags').value.trim(), Notes: $('ftNotes').value.trim(), 'Match Status': $('ftStat').value, Personal: $('ftStat').value === 'Personal' }], 'Saved');
+    if (act === 'saveTxn') { const f = { Division: $('ftDiv').value, Category: $('ftCat').value, Vendor: $('ftVen').value.trim(), Tags: $('ftTags').value.trim(), Notes: $('ftNotes').value.trim() }; if ($('ftStat')) { f['Match Status'] = $('ftStat').value; f.Personal = $('ftStat').value === 'Personal'; } return run('bfUpdateBankRow', [id, f], 'Saved').then(() => refreshReviewCount()); }
     if (act === 'saveAcct') {
       const f = { 'Account Name': $('faName').value.trim(), Type: $('faType').value, Track: $('faTrack').checked };
       if ($('faStart').value.trim() !== '') { f['Starting Balance'] = Number($('faStart').value.replace(/[^0-9.\-]/g, '')); f['Starting Balance Date'] = $('faDate').value; }
@@ -6438,6 +6509,190 @@ if (act === 'saveSetting') { const k = b.dataset.k; return run('bfSetSetting', [
     if (c.checked) FIN.pick.ids.add(c.dataset.fl); else FIN.pick.ids.delete(c.dataset.fl);
     finLinkTotal();
   });
+
+  // ================= MONEY v2 (Dec 2026): To review queue · History =================
+  // bfReviewQueue -> {bank:[{id,date,amount,account,accountId,text,raw,status,proposal?,suggest,jobs?}], flags:[], needAccount:[], count, accounts:[]}
+  // bfMatchJobs(txnId, [{kind,id,amount}], fee, note)  bfAddFromBank(txnId, {category,division,vendor,description,saveRule,ruleText})
+  // bfDecideMatch(matchId, 'Approved'|'Rejected')  bfUpdateBankRow(txnId, {'Match Status'})  bfLinkManual([txn],[ids],note)
+  // resolveFlag(ledgerId, note)  updateLedgerEntry(ledgerId, {method})  ledgerChangeLog(limit)
+  const REV = { data: null, busy: false, hist: null };
+  async function refreshReviewCount() {
+    if (!isAdmin()) return;
+    try { REV.data = await call('bfReviewQueue'); } catch (e) { return; }
+    const n = REV.data ? REV.data.count : 0;
+    $('revDot').hidden = !n; $('revDot').textContent = n;
+    if (moneyView === 'rev' && tab === 'gigs') renderReview();
+  }
+  async function loadReview() {
+    $('revErr').textContent = '';
+    if (REV.data) renderReview(); else $('revBody').innerHTML = '<div class="empty">Gathering everything to sort…</div>';
+    try { REV.data = await call('bfReviewQueue'); renderReview(); const n = REV.data.count; $('revDot').hidden = !n; $('revDot').textContent = n; }
+    catch (e) { if (handleAuthError(e)) return; $('revErr').textContent = navigator.onLine === false ? 'You’re offline.' : e.message; }
+  }
+  const revFind = (id) => REV.data && REV.data.bank.find((x) => x.id === id);
+  function revItem(x) {
+    const sign = x.amount > 0;
+    let h = '<div class="card" style="margin:8px 0"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div style="font-weight:700">' + esc(x.text || '(no description)') + '</div>' +
+      '<div class="note">' + esc(dL(x.date) + ' · ' + x.account) + '</div>' + (x.raw && x.raw !== x.text ? '<div class="note" style="font-size:11px">' + esc(x.raw.slice(0, 120)) + '</div>' : '') + '</div>' +
+      '<div class="' + (sign ? 'pos' : '') + '" style="font-weight:700;font-size:17px">' + (sign ? '+' : '−') + esc(money2(Math.abs(x.amount))) + '</div></div>';
+    const P = x.proposal;
+    if (P) {
+      const isX = P.type === 'Transfer';
+      h += '<div class="tip" style="margin-top:8px"><b>' + (isX ? 'Looks like a transfer' : 'Suggested match') + '</b><br>' +
+        (isX ? (P.other || []).map((o) => esc((o.amount > 0 ? 'into ' : 'from ') + (o.account || '') + ' · ' + money2(o.amount) + ' · ' + dL(o.date))).join('<br>')
+          : P.ledger.map((l) => esc((l.missing ? l.id + ' (missing)' : l.id + ' · ' + (l.vendor || '') + ' · ' + money2(l.amount) + ' · ' + dL(l.date)))).join('<br>')) +
+        (Math.abs(P.diff) > 0.01 ? '<br><span class="neg">Off by ' + esc(money2(P.diff)) + '</span>' : '') + '</div>' +
+        '<div class="row" style="margin-top:8px"><button class="btn small" data-rv="approve" data-id="' + esc(x.id) + '">' + (isX ? 'Yes, transfer' : 'Yes, that’s it') + '</button><button class="btn ghost small" data-rv="reject" data-id="' + esc(x.id) + '">Not it</button></div>';
+      return h + '</div>';
+    }
+    const J = x.jobs || [];
+    const best = J[0] && J[0].score >= 5 ? J[0] : null;
+    if (best) h += '<div class="tip" style="margin-top:8px">Pays <b>' + esc(best.label) + '</b>? ' + esc(money2(best.owed)) + ' owed' + (best.date ? ' · ' + esc(dL(best.date)) : '') + '</div>';
+    const sg = x.suggest || {};
+    if (!best && (sg.category || sg.division)) h += '<div class="note" style="margin-top:8px">' + (sg.source === 'rule' ? 'Rule: ' : 'Like last time: ') + esc([sg.vendor, sg.division, sg.category].filter(String).join(' · ')) + '</div>';
+    h += '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">' +
+      (sign && J.length ? '<button class="btn small" data-rv="jobs" data-id="' + esc(x.id) + '">' + (best ? 'Yes, record it' : 'Pays a gig or invoice') + '</button>' : '') +
+      '<button class="btn ' + (sign && J.length ? 'ghost ' : '') + 'small" data-rv="add" data-id="' + esc(x.id) + '">' + (sg.category ? 'Add as ' + esc(sg.category) : 'Add to ledger') + '</button>' +
+      '<button class="btn ghost small" data-rv="link" data-id="' + esc(x.id) + '">Already in ledger</button>' +
+      '<button class="btn ghost small" data-rv="other" data-id="' + esc(x.id) + '">Not business…</button></div>';
+    return h + '</div>';
+  }
+  function renderReview() {
+    const D = REV.data; if (!D) return;
+    if (moneyView !== 'rev') return;
+    let h = '';
+    if (!D.count) h += '<div class="card"><div class="empty" style="padding:24px 0">All sorted. Every bank item is matched or explained, and nothing is flagged. 🤘</div></div>';
+    if (D.bank.length) h += '<div class="group-h">Bank items to sort · ' + D.bank.length + '</div><p class="note" style="margin:0 4px 4px">Each one needs one choice: what it paid, a new ledger row, a row that’s already there, or not business.</p>' + D.bank.map(revItem).join('');
+    if (D.needAccount.length) h += '<div class="group-h">Which account? · ' + D.needAccount.length + '</div>' + card('Ledger rows that don’t say where the money went', D.needAccount.length, D.needAccount.map((l) =>
+      '<div class="task" style="display:block"><div class="row"><div style="flex:1"><div class="t">' + esc(l.text) + '</div><div class="m">' + esc(l.id + ' · ' + dL(l.date) + ' · now: ' + (l.method || 'blank')) + '</div></div><b>' + esc(money2(l.amount)) + '</b></div>' +
+      '<div class="row" style="margin-top:6px"><select data-acct="' + esc(l.id) + '" style="flex:1;margin:0">' + ['<option value="">Pick the account…</option>'].concat((D.accounts || []).map((a) => '<option>' + esc(a) + '</option>')).join('') + '</select><button class="btn small" data-rv="setAcct" data-id="' + esc(l.id) + '">Save</button></div></div>').join(''));
+    if (D.flags.length) h += '<div class="group-h">Ledger rows to check · ' + D.flags.length + '</div>' + D.flags.map((f) =>
+      '<div class="card" style="margin:8px 0"><div class="row"><div style="flex:1;min-width:0"><div style="font-weight:700">' + esc(f.description || f.vendor || f.id) + '</div><div class="note">' + esc([f.id, dL(f.date), f.division, f.category].filter(Boolean).join(' · ')) + '</div></div><b>' + esc(money2(f.amount)) + '</b></div>' +
+      '<div class="note" style="margin-top:6px">' + esc(String(f.flag).slice(0, 220)) + '</div>' +
+      '<div class="row" style="margin-top:8px"><input type="text" data-fnote="' + esc(f.id) + '" placeholder="Note (optional)" style="flex:1;margin:0"><button class="btn small" data-rv="okFlag" data-id="' + esc(f.id) + '">Looks right</button><button class="btn ghost small" data-rv="editFlag" data-id="' + esc(f.id) + '">Fix it</button></div></div>').join('');
+    h += '<p class="note" style="margin:14px 4px">Only months that aren’t locked show here. Bank side is read-only: nothing here moves money.</p>';
+    $('revBody').innerHTML = h;
+  }
+  function revAddSheet(x) {
+    const sg = x.suggest || {}, sign = x.amount > 0 ? 1 : -1;
+    const cats = finCats(sign).length ? finCats(sign) : ((gigsData && gigsData.categories) || []).map((c) => c.cat);
+    const divs = finDivs();
+    openSheet('<div id="revSheet"><h3>Add to ledger · ' + esc(money2(x.amount)) + '</h3><p class="note">' + esc(dL(x.date) + ' · ' + x.account + (x.raw ? ' · ' + x.raw.slice(0, 90) : '')) + '</p>' +
+      '<label class="f">Category</label><select id="raCat"><option value="">Pick one</option>' + cats.map((c) => '<option' + (c === sg.category ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>' +
+      '<label class="f">Division</label><select id="raDiv">' + divs.map((d) => '<option' + (d === (sg.division || 'General / LLC') ? ' selected' : '') + '>' + esc(d) + '</option>').join('') + '</select>' +
+      '<label class="f">Vendor / payer</label><input type="text" id="raVen" value="' + esc(sg.vendor || x.text || '') + '">' +
+      '<label class="f">Description</label><input type="text" id="raDesc" value="' + esc(x.text || '') + '">' +
+      '<label class="row" style="gap:8px;margin:8px 0;font-size:14px"><input type="checkbox" id="raRule" style="width:auto"' + (sg.source === 'rule' ? '' : ' checked') + '> Save as a rule for next time</label>' +
+      '<div id="raRuleW"' + (sg.source === 'rule' ? ' hidden' : '') + '><label class="f">When the bank description contains</label><input type="text" id="raRuleText" value="' + esc((x.text || '').toLowerCase()) + '"></div>' +
+      '<p class="note">Adds the row, links it to this bank item and asks for the receipt later (it shows under Ledger rows to check).</p>' +
+      '<div class="err" id="revErr2"></div><div class="row"><button class="btn ghost" data-rv="close">Cancel</button><button class="btn" data-rv="addGo" data-id="' + esc(x.id) + '">Add and link</button></div></div>');
+    $('raRule').onchange = () => { $('raRuleW').hidden = !$('raRule').checked; };
+  }
+  function revJobsSheet(x) {
+    const J = x.jobs || [];
+    REV.pick = { txn: x.id, sel: {} };
+    if (J[0] && J[0].score >= 5) REV.pick.sel[J[0].kind + '|' + J[0].id] = J[0].owed;
+    openSheet('<div id="revSheet"><h3>' + esc(money2(x.amount)) + ' deposit · ' + esc(dL(x.date)) + '</h3><p class="note">' + esc(x.account + ' · ' + (x.raw || x.text || '').slice(0, 100)) + '</p>' +
+      '<p class="note">Tick what this deposit paid. Amounts start at what’s owed; change one if it was a partial payment.</p><div id="rjList"></div>' +
+      '<label class="f">Fee kept back (Venmo, PayPal, card)</label><input type="text" inputmode="decimal" id="rjFee" placeholder="0.00">' +
+      '<div class="note" id="rjTot" style="margin:8px 0"></div><div class="err" id="revErr2"></div>' +
+      '<div class="row"><button class="btn ghost" data-rv="close">Cancel</button><button class="btn" data-rv="jobsGo" data-id="' + esc(x.id) + '">Record payments</button></div></div>');
+    const draw = () => {
+      $('rjList').innerHTML = J.map((j) => { const k = j.kind + '|' + j.id, on = k in REV.pick.sel; return '<div class="task" style="display:block"><label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" data-rj="' + esc(k) + '" style="width:auto"' + (on ? ' checked' : '') + '><div style="flex:1;min-width:0"><div class="t">' + esc(j.label) + '</div><div class="m">' + esc([j.kind === 'invoice' ? 'Invoice' : 'Gig', j.client, j.date ? dL(j.date) : ''].filter(Boolean).join(' · ')) + '</div></div><span class="note">' + esc(money2(j.owed)) + ' owed</span></label>' +
+        (on ? '<input type="text" inputmode="decimal" data-rja="' + esc(k) + '" value="' + esc(Number(REV.pick.sel[k]).toFixed(2)) + '" style="margin:6px 0 0">' : '') + '</div>'; }).join('') || '<div class="empty">No unpaid gigs or open invoices near this date.</div>';
+      tot();
+    };
+    const tot = () => {
+      const sum = Object.values(REV.pick.sel).reduce((a, v) => a + (Number(v) || 0), 0), fee = Number(String($('rjFee').value).replace(/[$,\s]/g, '')) || 0;
+      const d = Math.round((sum - fee - x.amount) * 100) / 100;
+      $('rjTot').innerHTML = 'Picked ' + esc(money2(sum)) + (fee ? ' − fee ' + esc(money2(fee)) : '') + ' vs deposit ' + esc(money2(x.amount)) + ' · ' + (Object.keys(REV.pick.sel).length ? (Math.abs(d) < 0.011 ? '<span class="pos">balanced ✓</span>' : '<span class="neg">off by ' + esc(money2(d)) + (d > 0 ? ' (a fee?)' : '') + '</span>') : '<span class="warn">tick at least one</span>');
+    };
+    REV.pick.draw = draw; REV.pick.tot = tot;
+    draw();
+    $('rjFee').oninput = tot;
+  }
+  async function revLinkSheet(x) {
+    REV.link = { txn: x.id, ids: new Set() };
+    openSheet('<div id="revSheet"><h3>Link ' + esc(money2(x.amount)) + ' to ledger rows</h3><p class="note">' + esc(dL(x.date) + ' · ' + (x.text || '')) + '<br>Pick the row (or rows) this bank item is. The total updates as you pick.</p>' +
+      '<input type="text" id="rlQ" placeholder="Search vendor, description or L-number"><div id="rlTot" class="note" style="margin:6px 0"></div><div id="rlList"><div class="empty">Loading ledger…</div></div>' +
+      '<div class="err" id="revErr2"></div><div class="row"><button class="btn ghost" data-rv="close">Cancel</button><button class="btn" data-rv="linkGo" data-id="' + esc(x.id) + '">Link</button></div></div>');
+    try { if (!FIN.ledger) FIN.ledger = await call('bfLedgerList'); } catch (e) { if (handleAuthError(e)) return; $('revErr2').textContent = e.message; return; }
+    const draw = () => {
+      const q = ($('rlQ').value || '').toLowerCase();
+      const near = (l) => Math.abs((toDate(l.date) - toDate(x.date)) / 86400000) <= 60;
+      const list = FIN.ledger.filter((l) => REV.link.ids.has(l.id) || (!l.linked && Math.sign(l.amount) === Math.sign(x.amount) && (q ? (l.id + ' ' + l.vendor + ' ' + l.description).toLowerCase().indexOf(q) > -1 : near(l)))).slice(0, 60);
+      $('rlList').innerHTML = list.map((l) => '<label class="task" style="cursor:pointer"><input type="checkbox" data-rl="' + esc(l.id) + '"' + (REV.link.ids.has(l.id) ? ' checked' : '') + ' style="width:auto;margin:0 10px 0 0"><div class="li-main"><div class="t">' + esc(l.vendor || l.description) + '</div><div class="m">' + esc(l.id + ' · ' + dL(l.date) + ' · ' + String(l.description || '').slice(0, 70)) + '</div></div><div class="li-right">' + esc(money2(l.amount)) + '</div></label>').join('') || '<div class="empty">No unlinked rows match. Try a search, or use Add to ledger instead.</div>';
+      const t = FIN.ledger.filter((l) => REV.link.ids.has(l.id)).reduce((a, l) => a + l.amount, 0), d = Math.round((x.amount - t) * 100) / 100;
+      $('rlTot').innerHTML = REV.link.ids.size ? 'Ledger ' + esc(money2(t)) + ' vs bank ' + esc(money2(x.amount)) + ' · ' + (Math.abs(d) < 0.011 ? '<span class="pos">balanced ✓</span>' : '<span class="neg">off by ' + esc(money2(d)) + '</span>') : '<span class="warn">pick a row</span>';
+    };
+    REV.link.draw = draw; draw();
+    $('rlQ').oninput = draw;
+  }
+  function revOtherSheet(x) {
+    openSheet('<div id="revSheet"><h3>Not a business transaction?</h3><p class="note">' + esc(dL(x.date) + ' · ' + (x.text || '') + ' · ' + money2(x.amount)) + '</p>' +
+      '<div class="task" data-rv="mark" data-st="Transfer" data-id="' + esc(x.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">Transfer between my accounts</div><div class="m">Money moving from one of your accounts to another. Not income or an expense.</div></div></div>' +
+      '<div class="task" data-rv="mark" data-st="Personal" data-id="' + esc(x.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">Personal</div><div class="m">Not a Stage Garrett transaction. Left out of the books.</div></div></div>' +
+      '<div class="task" data-rv="mark" data-st="Ignore" data-id="' + esc(x.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">Ignore</div><div class="m">Test deposits, account checks, or anything that nets to nothing.</div></div></div>' +
+      '<div class="err" id="revErr2"></div><button class="btn ghost" data-rv="close" style="margin-top:8px">Cancel</button></div>');
+  }
+  async function revAct(b) {
+    const a = b.dataset.rv, id = b.dataset.id, x = id ? revFind(id) : null;
+    const err = (m) => { const e = $('revErr2'); if (e && $('revSheet')) e.textContent = m; else toast(m); };
+    const go = async (fn, args, msg) => {
+      b.disabled = true;
+      try { await call(fn, args); toast(msg); closeSheet(); FIN.ledger = null; FIN.data = null; ledData = null; ledgerCache = null; invData = null; await loadReview(); loadGigs(); }
+      catch (e) { if (handleAuthError(e)) return; err(e.message); } finally { b.disabled = false; }
+    };
+    if (a === 'close') { closeSheet(); return; }
+    if (a === 'approve') return go('bfDecideMatch', [x.proposal.matchId, 'Approved'], x.proposal.type === 'Transfer' ? 'Marked as a transfer' : 'Matched');
+    if (a === 'reject') return go('bfDecideMatch', [x.proposal.matchId, 'Rejected'], 'Got it. It won’t be suggested again.');
+    if (a === 'add') return revAddSheet(x);
+    if (a === 'jobs') return revJobsSheet(x);
+    if (a === 'link') return revLinkSheet(x);
+    if (a === 'other') return revOtherSheet(x);
+    if (a === 'mark') return go('bfUpdateBankRow', [id, { 'Match Status': b.dataset.st, Personal: b.dataset.st === 'Personal' }], b.dataset.st === 'Transfer' ? 'Marked as a transfer' : b.dataset.st === 'Personal' ? 'Marked personal' : 'Ignored');
+    if (a === 'addGo') {
+      if (!$('raCat').value) return err('Pick a category.');
+      return go('bfAddFromBank', [id, { category: $('raCat').value, division: $('raDiv').value, vendor: $('raVen').value.trim(), description: $('raDesc').value.trim(), saveRule: $('raRule').checked, ruleText: $('raRuleText').value.trim() }], 'Added and linked' + ($('raRule').checked ? ' · rule saved' : ''));
+    }
+    if (a === 'jobsGo') {
+      const alloc = Object.keys(REV.pick.sel).map((k) => ({ kind: k.split('|')[0], id: k.slice(k.indexOf('|') + 1), amount: Number(REV.pick.sel[k]) || 0 }));
+      if (!alloc.length) return err('Tick at least one gig or invoice.');
+      return go('bfMatchJobs', [id, alloc, Number(String($('rjFee').value).replace(/[$,\s]/g, '')) || 0, ''], 'Payment recorded and linked');
+    }
+    if (a === 'linkGo') { if (!REV.link.ids.size) return err('Pick at least one ledger row.'); return go('bfLinkManual', [[id], Array.from(REV.link.ids), 'Linked from To review'], 'Linked'); }
+    if (a === 'setAcct') { const v = document.querySelector('[data-acct="' + id + '"]').value; if (!v) return toast('Pick the account first.'); return go('updateLedgerEntry', [id, { method: v, note: 'Account set in To review' }], id + ' saved'); }
+    if (a === 'okFlag') { const n = (document.querySelector('[data-fnote="' + id + '"]') || {}).value || ''; return go('resolveFlag', [id, n.trim() || 'Checked in To review'], 'Marked as checked'); }
+    if (a === 'editFlag') {
+      const f = REV.data.flags.find((y) => y.id === id); if (!f) return;
+      if (!ledData) { try { const r = await batch([{ fn: 'getLedger' }, { fn: 'getMoney' }, { fn: 'getBootstrap' }]); const bb = r[2].ok ? r[2].data : {}; ledData = { rows: r[0].ok ? r[0].data : [], money: r[1].ok ? r[1].data : {}, types: bb.types || [], typeLabels: bb.typeLabels || {}, categories: bb.categories || [], divisions: bb.divisions || [], methods: bb.methods || [] }; } catch (e) { return toast(e.message); } }
+      const row = ledData.rows.find((r) => r.id === id) || f;
+      return ledgerForm(Object.assign({ method: '' }, row));
+    }
+  }
+  $('revBody').addEventListener('click', (e) => { const b = e.target.closest('[data-rv]'); if (b) revAct(b); });
+  $('sheet').addEventListener('click', (e) => { if (!$('revSheet')) return; const b = e.target.closest('[data-rv]'); if (b) revAct(b); });
+  $('sheet').addEventListener('change', (e) => {
+    if (!$('revSheet')) return;
+    const c = e.target.closest('[data-rj]'); if (c && REV.pick) { const k = c.dataset.rj, j = (revFind(REV.pick.txn).jobs || []).find((y) => y.kind + '|' + y.id === k); if (c.checked) REV.pick.sel[k] = j ? j.owed : 0; else delete REV.pick.sel[k]; REV.pick.draw(); return; }
+    const l = e.target.closest('[data-rl]'); if (l && REV.link) { if (l.checked) REV.link.ids.add(l.dataset.rl); else REV.link.ids.delete(l.dataset.rl); REV.link.draw(); }
+  });
+  $('sheet').addEventListener('input', (e) => { const a = e.target.closest('[data-rja]'); if (a && REV.pick && $('revSheet')) { REV.pick.sel[a.dataset.rja] = Number(String(a.value).replace(/[$,\s]/g, '')) || 0; REV.pick.tot(); } });
+
+  // ----- History (Change Log) -----
+  async function loadHistory() {
+    $('histErr').textContent = '';
+    if (!REV.hist) $('histBody').innerHTML = '<div class="empty">Loading…</div>'; else renderHistory();
+    try { REV.hist = await call('ledgerChangeLog', [200]); renderHistory(); }
+    catch (e) { if (handleAuthError(e)) return; $('histErr').textContent = e.message; }
+  }
+  function renderHistory() {
+    const H = REV.hist || [];
+    $('histBody').innerHTML = '<p class="note" style="margin:4px">Every edit, delete, flag check, month lock and reopen made from the app, newest first. Deleted rows are saved here in full.</p>' +
+      card('Changes', H.length, H.length ? H.map((c) => '<div class="task" style="display:block"><div class="row"><b style="flex:1">' + esc(c.action + (c.id ? ' · ' + c.id : '') + (c.field && c.field !== 'Whole row' ? ' · ' + c.field : '')) + '</b><span class="note">' + esc(c.when) + '</span></div>' +
+        (c.action === 'Deleted' ? '<div class="m" style="font-size:12px;word-break:break-word">' + esc(c.old.slice(0, 300)) + '</div>' : (c.old || c.now ? '<div class="m">' + (c.old ? '<s>' + esc(c.old.slice(0, 120)) + '</s> → ' : '') + esc(String(c.now).slice(0, 160)) + '</div>' : '')) +
+        (c.note ? '<div class="m">“' + esc(c.note) + '”</div>' : '') + '<div class="m" style="font-size:11px">' + esc(c.by) + '</div></div>').join('') : '<div class="empty">No changes logged yet.</div>');
+  }
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
