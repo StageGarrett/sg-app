@@ -3012,14 +3012,14 @@
         P.map((p) => '<div class="task"><div class="li-main">' + (p.missing ? '<div class="t neg">Ledger row ' + p.row + ' not found</div>' : '<div class="t">' + esc(money2(p.amount)) + ' · ' + esc(dL(p.date)) + (p.vendor ? ' · ' + esc(p.vendor) : '') + '</div><div class="m">Row ' + p.row + (p.method ? ' · ' + esc(p.method) : '') + (p.description ? ' · ' + esc(String(p.description).slice(0, 80)) : '') + '</div>') +
           '</div><button class="btn ghost small" data-gx="unlink" data-id="' + id + '" data-row="' + p.row + '">Unlink</button></div>').join('');
     }
-    if (!worked && !P.length) h += '<div class="note">Payment options show up once the gig has happened.</div>';
+    if (g.status === 'Removed' && !P.length) h += '<div class="note">This gig is removed, so payments can’t be linked.</div>';
     else {
       const sugg = g.suggest || [];
       if (sugg.length) h += '<div class="note" style="margin-top:8px">' + (P.length ? 'More Ledger entries that might belong to this gig:' : 'Looks like it might be one of these Ledger entries:') + '</div>' +
         sugg.map((s) => '<div class="task"><div class="li-main"><div class="t">' + esc(money2(s.amount)) + ' · ' + esc(s.vendor || 'Unknown') + ' · ' + esc(dL(s.date)) + '</div><div class="m">' + esc(String(s.description || '').slice(0, 110)) + '</div></div>' +
           '<button class="btn small" data-gx="link" data-id="' + id + '" data-row="' + s.row + '">Link</button></div>').join('');
-      else if (!P.length) h += '<div class="note">No matching payment in the Ledger yet.</div>';
-      h += '<button class="btn ghost small" data-gx="pick" data-id="' + id + '" style="margin-top:8px">' + (P.length ? 'Link another Ledger payment' : 'Link a Ledger payment') + '</button>';
+      else if (!P.length) h += worked ? '<div class="note">No matching payment in the Ledger yet.</div>' : '<div class="note">Got a deposit? Add it to the Ledger, then link it here. The rest stays due after the gig.</div>';
+      h += '<button class="btn ghost small" data-gx="pick" data-id="' + id + '" style="margin-top:8px">' + (P.length ? 'Link another Ledger payment' : worked ? 'Link a Ledger payment' : 'Link a deposit from the Ledger') + '</button>';
     }
     h += '</div>';
     const T = g.trips || [], tot = T.reduce((s, t) => s + (Number(t.miles) || 0), 0);
