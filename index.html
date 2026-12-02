@@ -522,6 +522,7 @@
       <button data-v="con">Contracts</button>
       <button data-v="led">Ledger</button>
       <button data-v="tax">Tax</button>
+      <button data-v="fin">Bank</button>
     </div>
     <div id="ovwView" hidden>
       <div id="ovwErr" class="err"></div>
@@ -530,6 +531,10 @@
     <div id="taxView" hidden>
       <div id="taxErr" class="err"></div>
       <div id="taxBody"></div>
+    </div>
+    <div id="finView" hidden>
+      <div id="finErr" class="err"></div>
+      <div id="finBody"></div>
     </div>
     <div id="ledView" hidden>
       <div id="ledSummary"></div>
@@ -1144,14 +1149,15 @@
   function setMoneyView(v) {
     moneyView = v;
     $('moneySeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv'; $('ledView').hidden = v !== 'led'; $('taxView').hidden = v !== 'tax'; $('ovwView').hidden = v !== 'ovw'; $('conView').hidden = v !== 'con';
-    $('gigsTitle').textContent = v === 'con' ? 'Contracts' : v === 'inv' ? 'Invoices' : v === 'led' ? 'Ledger' : v === 'tax' ? 'Tax Center' : v === 'ovw' ? 'Money' : 'Gigs';
-    $('addGig').hidden = v === 'ovw' || tab !== 'gigs';
+    $('gigView').hidden = v !== 'gigs'; $('invView').hidden = v !== 'inv'; $('ledView').hidden = v !== 'led'; $('taxView').hidden = v !== 'tax'; $('ovwView').hidden = v !== 'ovw'; $('conView').hidden = v !== 'con'; $('finView').hidden = v !== 'fin';
+    $('gigsTitle').textContent = v === 'fin' ? 'Finance' : v === 'con' ? 'Contracts' : v === 'inv' ? 'Invoices' : v === 'led' ? 'Ledger' : v === 'tax' ? 'Tax Center' : v === 'ovw' ? 'Money' : 'Gigs';
+    $('addGig').hidden = v === 'ovw' || v === 'fin' || tab !== 'gigs';
     if (v === 'ovw') loadOverview();
     if (v === 'tax') loadTax();
     if (v === 'inv') loadInvoices();
     if (v === 'con') loadContracts();
     if (v === 'led') loadLedger();
+    if (v === 'fin') loadFinance();
   }
   $('moneySeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMoneyView(b.dataset.v); });
 
@@ -6006,6 +6012,220 @@
     } catch (e) { /* quiet */ }
   }
   $('notifBtn').onclick = openNotif;
+
+
+  // ═════════════ FINANCE · BANK FEED (Dec 2 2026) ═════════════
+  // Two sides + cross-check: Ledger (your system) vs Bank (SimpleFIN / CSV), matches, flags, month close.
+  // Server actions: bfGetFinance, bfConnect, bfDisconnect, bfSetSetting, bfUpdateBankRow, bfDecideMatch,
+  // bfLinkManual, bfResolveFlag, bfSetMonthStatus, bfSetAccount, bfRunNow, bfLedgerList (all admin-only).
+  const FIN = { data: null, sub: 'ovw', ledger: null, pick: null, busy: false };
+  const FIN_DIVS = ['General / LLC', 'SG Productions', 'Stage Garrett AV', 'Twisted Dragon', 'Alternative Media', 'Stage Garrett Publishing', 'Soundwave Source'];
+  const finMoney = (n) => (n === null || n === undefined || n === '') ? '—' : money2(n);
+  const finSign = (n) => (Number(n) || 0) < 0 ? 'neg' : 'pos';
+  const finOk = (d) => d === null || d === undefined ? 'warn' : Math.abs(d) <= (FIN.data ? FIN.data.settings.mismatch_tolerance : 0.01) ? 'pos' : 'neg';
+
+  async function loadFinance(force) {
+    $('finErr').textContent = '';
+    if (FIN.data && !force) renderFinance(); else if (!FIN.data) $('finBody').innerHTML = '<div class="empty">Pulling the books…</div>';
+    try { FIN.data = await call('bfGetFinance'); renderFinance(); }
+    catch (e) { if (handleAuthError(e)) return; $('finErr').textContent = e.message; }
+  }
+
+  function renderFinance() {
+    const D = FIN.data; if (!D) return;
+    const subs = [['ovw', 'Overview'], ['xc', 'Cross-Check' + (D.flags.length + D.proposals.length ? ' · ' + (D.flags.length + D.proposals.length) : '')], ['bank', 'Bank'], ['close', 'Month Close'], ['set', 'Settings']];
+    let h = '<div class="chips" id="finChips">' + subs.map((s) => '<button class="chip' + (FIN.sub === s[0] ? ' on' : '') + '" data-fin-sub="' + s[0] + '">' + esc(s[1]) + '</button>').join('') + '</div>';
+    if (!D.connected) h += '<div class="card"><h2><span>Connect bank</span><span class="warn">not connected</span></h2>' +
+      '<p class="note">In SimpleFIN Bridge, connect your accounts, then create a <b>Setup Token</b> and paste it here. It can be used once; the app stores only the private access it returns, never the token.</p>' +
+      '<input type="text" id="finToken" autocomplete="off" spellcheck="false" placeholder="Paste Setup Token">' +
+      '<div class="row" style="margin-top:8px"><button class="btn" data-fin="connect">Connect</button></div><div class="err" id="finConnErr"></div></div>';
+    if (FIN.sub === 'ovw') h += finOverview(D);
+    if (FIN.sub === 'xc') h += finCross(D);
+    if (FIN.sub === 'bank') h += finBank(D);
+    if (FIN.sub === 'close') h += finClose(D);
+    if (FIN.sub === 'set') h += finSettings(D);
+    $('finBody').innerHTML = h;
+  }
+
+  function finOverview(D) {
+    const c = D.combined, m = D.month;
+    const kpi = (l, v, s, cls) => '<div class="card" style="margin:0"><div class="note">' + esc(l) + '</div><div class="stat"><div class="v ' + (cls || '') + '">' + esc(v) + '</div></div><div class="note">' + s + '</div></div>';
+    const diff = c.expected === null ? null : Math.round((c.actual - c.expected) * 100) / 100;
+    const netBank = m.bankIn - m.bankOut, netLed = m.ledgerIn - m.ledgerOut;
+    let h = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0">' +
+      kpi('In the bank (all accounts)', finMoney(c.actual), esc(D.accounts.length + ' account' + (D.accounts.length === 1 ? '' : 's'))) +
+      kpi('Ledger expects', finMoney(c.expected), c.expected === null ? 'Set starting balances in Settings' : '<span class="' + finOk(diff) + '">' + (diff === 0 ? 'Matches ✓' : esc(money2(diff)) + ' off') + '</span>') +
+      kpi('This month · bank', money(netBank), esc(money(m.bankIn) + ' in · ' + money(m.bankOut) + ' out'), finSign(netBank)) +
+      kpi('This month · ledger', money(netLed), esc(money(m.ledgerIn) + ' in · ' + money(m.ledgerOut) + ' out'), finSign(netLed)) +
+      '<div class="card" style="margin:0;cursor:pointer" data-fin-sub="xc"><div class="note">Open flags</div><div class="stat"><div class="v ' + (D.flags.length ? 'neg' : 'pos') + '">' + D.flags.length + '</div></div><div class="note">' + D.proposals.length + ' proposed match' + (D.proposals.length === 1 ? '' : 'es') + ' to review</div></div>' +
+      kpi('Tax set-aside (' + D.taxPct + '%)', money(Math.max(0, netLed) * D.taxPct / 100), 'of this month’s ledger net') + '</div>';
+    h += card('Accounts', D.accounts.length, D.accounts.length ? '<ul class="list">' + D.accounts.map((a) => '<li><div class="li-main"><div class="li-title">' + esc(a.name) + '</div><div class="li-meta">' + esc(a.type || '') + ' · ledger expects ' + esc(finMoney(a.expected)) + '</div></div><div class="li-right"><div style="font-weight:700">' + esc(money2(a.actual)) + '</div><div class="note ' + finOk(a.diff) + '">' + (a.diff === null ? 'no start bal.' : a.diff === 0 || Math.abs(a.diff) <= D.settings.mismatch_tolerance ? 'matched' : esc(money2(a.diff))) + '</div></div></li>').join('') + '</ul>'
+      : '<div class="empty">No accounts yet. Connect SimpleFIN above, or drop CSV exports in the Bank CSV Inbox folder.</div>');
+    h += '<div class="row" style="margin:8px 0"><button class="btn ghost small" data-fin="run">Sync now</button><span class="note" style="flex:1;text-align:right">Last sync: ' + esc(D.lastSync || 'never') + '</span></div>' +
+      '<p class="note" style="margin:12px 4px">Bank side is read-only from your banks. Nothing here can move money.</p>';
+    return h;
+  }
+
+  function finCross(D) {
+    let h = card('Flags', D.flags.length, D.flags.length ? D.flags.map((f) => '<div class="task"><div class="li-main"><div class="t ' + (f.Type === 'Needs starting balance' ? 'warn' : 'neg') + '">' + esc(f.Type) + (f['Account ID'] ? ' · ' + esc(finAcctName(f['Account ID'])) : '') + '</div>' +
+      '<div class="m">' + (f.Type === 'Needs starting balance' ? '' : 'Expected ' + esc(finMoney(f.Expected)) + ' · actual ' + esc(finMoney(f.Actual)) + ' · off ' + esc(finMoney(f.Difference)) + '<br>') + esc(f['Proposed Fix'] || '') + '</div></div>' +
+      '<div class="li-right"><button class="btn ghost small" data-fin="resolve" data-id="' + esc(f['Flag ID']) + '">Resolve</button></div></div>').join('') : '<div class="empty">Nothing flagged. Bank and ledger agree within ' + esc(money2(D.settings.mismatch_tolerance)) + '.</div>');
+    h += card('Proposed matches', D.proposals.length, D.proposals.length ? D.proposals.map((p) => {
+      const bank = String(p['Bank Txn IDs']).split(/,\s*/).map(finTxn).filter(Boolean);
+      const off = Math.abs(Number(p.Difference) || 0) > D.settings.mismatch_tolerance;
+      return '<div class="task"><div class="li-main"><div class="t">' + esc(p['Match Type']) + ' · ' + esc(p['Match ID']) + '</div><div class="m">' +
+        bank.map((b) => esc(dL(b['Posted Date']) + ' · ' + (b.Vendor || b.Payee || b.Description || '') + ' · ' + money2(b.Amount))).join('<br>') +
+        (p['Ledger IDs'] ? '<br>Ledger ' + esc(p['Ledger IDs']) + ' = ' + esc(money2(p['Ledger Total'])) : '') +
+        (off ? '<br><span class="neg">Off by ' + esc(money2(p.Difference)) + '</span>' : '') + '<br>' + esc(p.Notes || '') + '</div></div>' +
+        '<div class="li-right" style="display:flex;flex-direction:column;gap:6px"><button class="btn small" data-fin="approve" data-id="' + esc(p['Match ID']) + '">Approve</button><button class="btn ghost small" data-fin="reject" data-id="' + esc(p['Match ID']) + '">Reject</button></div></div>';
+    }).join('') : '<div class="empty">No proposals waiting.</div>');
+    const un = D.unmatched.filter((r) => r['Match Status'] !== 'Personal' && r['Match Status'] !== 'Ignore');
+    h += card('Unmatched bank transactions', un.length, un.length ? un.slice(0, 80).map((r) => '<div class="task"><div class="li-main"><div class="t ' + finSign(r.Amount) + '">' + esc(money2(r.Amount)) + '</div><div class="m">' + esc(dL(r['Posted Date']) + ' · ' + finAcctName(r['Account ID']) + ' · ' + (r.Vendor || r.Payee || r.Description || '')) + '</div></div>' +
+      '<div class="li-right"><button class="btn ghost small" data-fin="link" data-id="' + esc(r['Txn ID']) + '">Link</button></div></div>').join('') : '<div class="empty">Every bank transaction is matched, a transfer, or marked personal.</div>');
+    return h;
+  }
+
+  function finBank(D) {
+    const rows = D.bank;
+    return card('Bank transactions', rows.length, rows.length ? rows.map((r) => '<div class="task" data-fin-txn="' + esc(r['Txn ID']) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(r.Vendor || r.Payee || r.Description || '(no description)') + '</div>' +
+      '<div class="m">' + esc(dL(r['Posted Date']) + ' · ' + finAcctName(r['Account ID']) + ' · ' + (r.Division || 'no division') + (r.Category ? ' · ' + r.Category : '') + ' · ' + (r['Match Status'] || 'Unmatched') + (String(r.Pending).toUpperCase() === 'TRUE' ? ' · pending' : '')) + '</div></div>' +
+      '<div class="li-right ' + finSign(r.Amount) + '" style="font-weight:700">' + esc(money2(r.Amount)) + '</div></div>').join('') + '<p class="note">Newest 300. Tap a row to change its division, category, tags or notes. The bank’s own data is never changed.</p>'
+      : '<div class="empty">No bank transactions yet.</div>');
+  }
+
+  function finClose(D) {
+    const by = {};
+    D.monthClose.forEach((r) => { const m = String(r.Month); (by[m] = by[m] || []).push(r); });
+    const months = Object.keys(by).sort().reverse();
+    if (!months.length) return '<div class="card"><div class="empty">Month Close fills in after the first sync, once accounts have starting balances.</div></div>';
+    return months.map((m) => card(m, by[m].length, by[m].map((r) => {
+      const st = r.Status, cls = st === 'Closed' || st === 'Matched' ? 'pos' : st === 'Floating' ? 'warn' : 'neg';
+      return '<div class="task"><div class="li-main"><div class="t">' + esc(r['Account Name'] || r['Account ID']) + ' · <span class="' + cls + '">' + esc(st) + '</span></div>' +
+        '<div class="m">Bank ' + esc(finMoney(r['Bank Ending Balance'])) + ' · ledger ' + esc(finMoney(r['Ledger Expected Balance'])) + (r.Difference !== '' ? ' · off ' + esc(finMoney(r.Difference)) : '') +
+        (r['In Transit Items'] ? '<br>In transit: ' + esc(r['In Transit Items']) + ' (' + esc(finMoney(r['In Transit Total'])) + ')' : '') + (r.Notes ? '<br>' + esc(r.Notes) : '') + '</div></div>' +
+        '<div class="li-right">' + (st === 'Closed' ? '<button class="btn ghost small" data-fin="reopen" data-m="' + esc(m) + '" data-a="' + esc(r['Account ID']) + '">Reopen</button>'
+          : '<button class="btn small" data-fin="closeMonth" data-m="' + esc(m) + '" data-a="' + esc(r['Account ID']) + '">Close</button>') + '</div></div>';
+    }).join(''))).join('') + '<p class="note" style="margin:8px 4px">Matched = bank and ledger agree. Floating = the gap is payments still in transit. Close locks the month for that account.</p>';
+  }
+
+  function finSettings(D) {
+    const S = D.settings;
+    const num = (k, l, step, note) => '<label class="f">' + esc(l) + '</label><div class="row"><input type="text" inputmode="decimal" id="fs_' + k + '" value="' + esc(S[k]) + '" style="flex:1;margin:0"><button class="btn ghost small" data-fin="saveSetting" data-k="' + k + '">Save</button></div>' + (note ? '<p class="note">' + note + '</p>' : '');
+    let h = '<div class="card"><h2><span>Admin settings</span></h2>' +
+      num('mismatch_tolerance', 'Mismatch tolerance ($)', '0.01', 'Differences at or under this amount are not flagged.') +
+      num('match_window_days', 'Match window (days)', '1', 'Same amount and vendor within this many days.') +
+      num('multi_match_lookback_days', 'Multi-job lookback (days)', '1', 'How far back to look for jobs that one deposit could cover.') +
+      num('sync_hour', 'Daily sync hour (0–23, Central)', '1') + '</div>';
+    h += card('Accounts', D.accounts.length, D.accounts.length ? D.accounts.map((a) => '<div class="task" data-fin-acct="' + esc(a.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(a.name) + '</div><div class="m">' + esc(a.id + ' · ' + (a.type || '')) + '</div></div><div class="li-right note">Edit ›</div></div>').join('')
+      : '<div class="empty">Accounts appear after the first sync.</div>');
+    h += '<div class="card"><h2><span>Bank connection</span><span class="' + (D.connected ? 'pos' : 'warn') + '">' + (D.connected ? 'connected' : 'not connected') + '</span></h2>' +
+      (D.connected ? '<button class="btn ghost small" data-fin="disconnect">Disconnect SimpleFIN</button><p class="note">Removes the stored access. You can also revoke it inside SimpleFIN Bridge.</p>' : '<p class="note">Use the Connect box above.</p>') +
+      (S.csv_inbox_folder_id ? '<p class="note">CSV exports: drop files in the <b>Bank CSV Inbox</b> folder (next to your Ledger), in the subfolder named after the account.</p>' : '') + '</div>';
+    return h;
+  }
+
+  function finTxn(id) { return FIN.data && FIN.data.bank.concat(FIN.data.unmatched).find((r) => r['Txn ID'] === id); }
+  function finAcctName(id) { const a = FIN.data && FIN.data.accounts.find((x) => x.id === id); return a ? a.name : (id || ''); }
+
+  function finTxnSheet(id) {
+    const r = finTxn(id); if (!r) return;
+    const sel = (cur) => '<select id="ftDiv"><option value="">—</option>' + FIN_DIVS.map((d) => '<option' + (d === cur ? ' selected' : '') + '>' + esc(d) + '</option>').join('') + '</select>';
+    const ms = ['Unmatched', 'Matched', 'Transfer', 'Personal', 'Ignore'];
+    openSheet('<div id="finSheet"><h3>' + esc(money2(r.Amount)) + ' · ' + esc(dL(r['Posted Date'])) + '</h3>' +
+      '<p class="note">' + esc(finAcctName(r['Account ID'])) + '<br>' + esc([r.Description, r.Payee, r.Memo].filter(Boolean).join(' · ')) + '</p>' +
+      '<label class="f">Division</label>' + sel(r.Division) +
+      '<label class="f">Category</label><input type="text" id="ftCat" value="' + esc(r.Category || '') + '">' +
+      '<label class="f">Vendor</label><input type="text" id="ftVen" value="' + esc(r.Vendor || '') + '">' +
+      '<label class="f">Tags</label><input type="text" id="ftTags" value="' + esc(r.Tags || '') + '" placeholder="comma separated">' +
+      '<label class="f">Notes</label><input type="text" id="ftNotes" value="' + esc(r.Notes || '') + '">' +
+      '<label class="f">Status</label><select id="ftStat">' + ms.map((s) => '<option' + (s === (r['Match Status'] || 'Unmatched') ? ' selected' : '') + '>' + s + '</option>').join('') + '</select>' +
+      (r['Linked Ledger IDs'] ? '<p class="note">Linked to ledger ' + esc(r['Linked Ledger IDs']) + '</p>' : '') +
+      '<div class="err" id="finErr2"></div><div class="row"><button class="btn ghost" data-fin="close">Cancel</button><button class="btn" data-fin="saveTxn" data-id="' + esc(id) + '">Save</button></div></div>');
+  }
+
+  async function finLinkSheet(id) {
+    const r = finTxn(id); if (!r) return;
+    FIN.pick = { bank: id, ids: new Set() };
+    openSheet('<div id="finSheet"><h3>Link ' + esc(money2(r.Amount)) + '</h3><p class="note">' + esc(dL(r['Posted Date']) + ' · ' + (r.Vendor || r.Payee || r.Description || '')) + '<br>Pick every ledger row this covers (jobs, fees). The total updates as you pick.</p>' +
+      '<input type="text" id="flSearch" placeholder="Search vendor or description"><div id="flTotal" class="note" style="margin:6px 0"></div><div id="flList"><div class="empty">Loading ledger…</div></div>' +
+      '<label class="f">Note</label><input type="text" id="flNote" placeholder="optional"><div class="err" id="finErr2"></div>' +
+      '<div class="row"><button class="btn ghost" data-fin="close">Cancel</button><button class="btn" data-fin="saveLink">Link</button></div></div>');
+    try { if (!FIN.ledger) FIN.ledger = await call('bfLedgerList'); } catch (e) { if (handleAuthError(e)) return; $('finErr2').textContent = e.message; return; }
+    finLinkList();
+    $('flSearch').oninput = finLinkList;
+  }
+  function finLinkList() {
+    if (!$('flList') || !FIN.pick) return;
+    const r = finTxn(FIN.pick.bank), q = ($('flSearch').value || '').toLowerCase();
+    const near = (l) => Math.abs((toDate(l.date) - toDate(r['Posted Date'])) / 86400000) <= 60;
+    const list = FIN.ledger.filter((l) => FIN.pick.ids.has(l.id) || (!l.linked && near(l) && (!q || (l.vendor + ' ' + l.description).toLowerCase().indexOf(q) !== -1))).slice(0, 60);
+    $('flList').innerHTML = list.map((l) => '<label class="task" style="cursor:pointer"><input type="checkbox" data-fl="' + esc(l.id) + '"' + (FIN.pick.ids.has(l.id) ? ' checked' : '') + ' style="width:auto;margin:0 10px 0 0">' +
+      '<div class="li-main"><div class="t">' + esc(l.vendor || l.description) + '</div><div class="m">' + esc(l.id + ' · ' + dL(l.date) + ' · ' + l.account + ' · ' + l.description.slice(0, 70)) + '</div></div><div class="li-right ' + finSign(l.amount) + '">' + esc(money2(l.amount)) + '</div></label>').join('') || '<div class="empty">No unlinked ledger rows within 60 days match.</div>';
+    finLinkTotal();
+  }
+  function finLinkTotal() {
+    const r = finTxn(FIN.pick.bank);
+    const tot = FIN.ledger.filter((l) => FIN.pick.ids.has(l.id)).reduce((a, l) => a + l.amount, 0);
+    const d = Math.round((r.Amount - tot) * 100) / 100;
+    $('flTotal').innerHTML = 'Picked ' + FIN.pick.ids.size + ' · ledger ' + esc(money2(tot)) + ' vs bank ' + esc(money2(r.Amount)) + ' · <span class="' + (Math.abs(d) <= FIN.data.settings.mismatch_tolerance ? 'pos' : 'neg') + '">' + (Math.abs(d) <= FIN.data.settings.mismatch_tolerance ? 'balanced ✓' : 'off ' + esc(money2(d))) + '</span>';
+  }
+
+  function finAcctSheet(id) {
+    const a = FIN.data.accounts.find((x) => x.id === id); if (!a) return;
+    openSheet('<div id="finSheet"><h3>' + esc(a.name) + '</h3><p class="note">' + esc(id) + '</p>' +
+      '<label class="f">Display name</label><input type="text" id="faName" value="' + esc(a.name) + '">' +
+      '<label class="f">Type</label><select id="faType">' + ['Checking', 'Savings', 'Credit Card', 'Wallet'].map((t) => '<option' + (t === a.type ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
+      '<div class="row"><div style="flex:1"><label class="f">Starting balance</label><input type="text" inputmode="decimal" id="faStart" placeholder="0.00"></div><div style="flex:1"><label class="f">As of</label><input type="date" id="faDate" value="' + esc(FIN.data.settings.history_start) + '"></div></div>' +
+      '<p class="note">The account’s balance on that date (LLC formation by default). Leave blank to keep what’s saved. Credit cards: enter what you owed as a negative number.</p>' +
+      '<label class="f">Default division</label><select id="faDiv"><option value="">—</option>' + FIN_DIVS.map((d) => '<option>' + esc(d) + '</option>').join('') + '</select>' +
+      '<label class="row" style="margin-top:10px;cursor:pointer"><input type="checkbox" id="faTrack" checked style="width:auto;margin:0 8px 0 0"> Track this account</label>' +
+      '<div class="err" id="finErr2"></div><div class="row"><button class="btn ghost" data-fin="close">Cancel</button><button class="btn" data-fin="saveAcct" data-id="' + esc(id) + '">Save</button></div></div>');
+  }
+
+  async function finAct(b) {
+    const act = b.dataset.fin, id = b.dataset.id;
+    const err = (m) => { const el = $('finErr2') || $('finConnErr'); if (el) el.textContent = m; else toast(m); };
+    const run = async (fn, args, msg, reload) => {
+      b.disabled = true;
+      try { await call(fn, args); if (msg) toast(msg); if (reload !== false) { closeSheet(); FIN.ledger = null; await loadFinance(true); } }
+      catch (e) { if (handleAuthError(e)) return; err(e.message); } finally { b.disabled = false; }
+    };
+    if (act === 'close') { closeSheet(); return; }
+    if (act === 'connect') { const t = ($('finToken').value || '').trim(); if (!t) return err('Paste the Setup Token first.'); b.textContent = 'Connecting…'; await run('bfConnect', [t], 'Bank connected. Running the first pull…', false); $('finToken').value = ''; b.textContent = 'Connect'; return run('bfRunNow', [], 'First pull done'); }
+    if (act === 'run') { b.textContent = 'Syncing…'; return run('bfRunNow', [], 'Sync done'); }
+    if (act === 'disconnect') return run('bfDisconnect', [], 'Disconnected');
+    if (act === 'approve') return run('bfDecideMatch', [id, 'Approved'], 'Match approved');
+    if (act === 'reject') return run('bfDecideMatch', [id, 'Rejected'], 'Rejected; it won’t be proposed again');
+    if (act === 'resolve') return run('bfResolveFlag', [id, 'Resolved in app'], 'Flag resolved');
+    if (act === 'closeMonth') return run('bfSetMonthStatus', [b.dataset.m, b.dataset.a, 'Closed', ''], 'Month closed');
+    if (act === 'reopen') return run('bfSetMonthStatus', [b.dataset.m, b.dataset.a, 'Open', ''], 'Month reopened');
+    if (act === 'saveSetting') { const k = b.dataset.k; return run('bfSetSetting', [k, $('fs_' + k).value], 'Saved'); }
+    if (act === 'link') return finLinkSheet(id);
+    if (act === 'saveLink') { if (!FIN.pick.ids.size) return err('Pick at least one ledger row.'); return run('bfLinkManual', [[FIN.pick.bank], Array.from(FIN.pick.ids), $('flNote').value.trim()], 'Linked'); }
+    if (act === 'saveTxn') return run('bfUpdateBankRow', [id, { Division: $('ftDiv').value, Category: $('ftCat').value.trim(), Vendor: $('ftVen').value.trim(), Tags: $('ftTags').value.trim(), Notes: $('ftNotes').value.trim(), 'Match Status': $('ftStat').value, Personal: $('ftStat').value === 'Personal' }], 'Saved');
+    if (act === 'saveAcct') {
+      const f = { 'Account Name': $('faName').value.trim(), Type: $('faType').value, Track: $('faTrack').checked };
+      if ($('faStart').value.trim() !== '') { f['Starting Balance'] = Number($('faStart').value.replace(/[^0-9.\-]/g, '')); f['Starting Balance Date'] = $('faDate').value; }
+      if ($('faDiv').value) f['Default Division'] = $('faDiv').value;
+      return run('bfSetAccount', [id, f], 'Account saved');
+    }
+  }
+
+  $('finBody').addEventListener('click', async (e) => {
+    const s = e.target.closest('[data-fin-sub]'); if (s) { FIN.sub = s.dataset.finSub; renderFinance(); return; }
+    const t = e.target.closest('[data-fin-txn]'); if (t) { finTxnSheet(t.dataset.finTxn); return; }
+    const a = e.target.closest('[data-fin-acct]'); if (a) { finAcctSheet(a.dataset.finAcct); return; }
+    const b = e.target.closest('[data-fin]'); if (b) await finAct(b);
+  });
+  $('sheet').addEventListener('click', async (e) => {
+    if (!$('finSheet')) return;
+    const b = e.target.closest('[data-fin]'); if (b) await finAct(b);
+  });
+  $('sheet').addEventListener('change', (e) => {
+    const c = e.target.closest('[data-fl]'); if (!c || !FIN.pick) return;
+    if (c.checked) FIN.pick.ids.add(c.dataset.fl); else FIN.pick.ids.delete(c.dataset.fl);
+    finLinkTotal();
+  });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (session && session.key) startApp(); else show('login');
