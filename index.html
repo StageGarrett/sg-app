@@ -6550,9 +6550,13 @@ if (act === 'saveSetting') { const k = b.dataset.k; return run('bfSetSetting', [
     if (best) h += '<div class="tip" style="margin-top:8px">Pays <b>' + esc(best.label) + '</b>? ' + esc(money2(best.owed)) + ' owed' + (best.date ? ' · ' + esc(dL(best.date)) : '') + '</div>';
     const sg = x.suggest || {};
     if (!best && (sg.category || sg.division)) h += '<div class="note" style="margin-top:8px">' + (sg.source === 'rule' ? 'Rule: ' : 'Like last time: ') + esc([sg.vendor, sg.division, sg.category].filter(String).join(' · ')) + '</div>';
+    // Lead with the likeliest choice: a strong gig/invoice match, else a rule/history suggestion, else a plausible job, else add.
+    const jobsOk = sign && J.length && (best || J.some((j) => j.score >= 3) || x.amount >= 20);
+    const jobsFirst = jobsOk && (best || !sg.category);
+    const jobBtn = jobsOk ? '<button class="btn ' + (jobsFirst ? '' : 'ghost ') + 'small" data-rv="jobs" data-id="' + esc(x.id) + '">' + (best ? 'Yes, record it' : 'Pays a gig or invoice') + '</button>' : '';
+    const addBtn = '<button class="btn ' + (jobsFirst ? 'ghost ' : '') + 'small" data-rv="add" data-id="' + esc(x.id) + '">' + (sg.category ? 'Add as ' + esc(sg.category) : 'Add to ledger') + '</button>';
     h += '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">' +
-      (sign && J.length ? '<button class="btn small" data-rv="jobs" data-id="' + esc(x.id) + '">' + (best ? 'Yes, record it' : 'Pays a gig or invoice') + '</button>' : '') +
-      '<button class="btn ' + (sign && J.length ? 'ghost ' : '') + 'small" data-rv="add" data-id="' + esc(x.id) + '">' + (sg.category ? 'Add as ' + esc(sg.category) : 'Add to ledger') + '</button>' +
+      (jobsFirst ? jobBtn + addBtn : addBtn + jobBtn) +
       '<button class="btn ghost small" data-rv="link" data-id="' + esc(x.id) + '">Already in ledger</button>' +
       '<button class="btn ghost small" data-rv="other" data-id="' + esc(x.id) + '">Not business…</button></div>';
     return h + '</div>';
