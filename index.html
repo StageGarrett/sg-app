@@ -6095,7 +6095,7 @@
 
   // ── Month Close workspaces (Dec 2 2026): month list → workspace (account tabs, tie-out, cross-check) → lock ──
 // Server: mcGetWorkspace, mcSetOpening, mcSetStatement, mcDecide, mcCreateLedgerFromBank, mcLockMonth. Locked months are read-only.
-FIN.mc = { month: null, ws: null, tab: 0, armed: false, pending: null, showDone: false };
+FIN.mc = { month: null, ws: null, tab: 0, armed: false, pending: null, showDone: false, pick: new Set(), lp: null };
 const MC_CLS = { 'Locked': 'pos', 'Ready to lock': 'pos', 'In progress': 'warn', 'Open': 'warn' };
 
 function finClose(D) {
@@ -6111,7 +6111,7 @@ function finClose(D) {
 }
 
 async function mcLoad(m) {
-  if (m) { FIN.mc.month = m; FIN.mc.tab = 0; FIN.mc.armed = false; FIN.mc.showDone = false; FIN.mc.ws = null; renderFinance(); }
+  if (m) { FIN.mc.month = m; FIN.mc.tab = 0; FIN.mc.armed = false; FIN.mc.showDone = false; FIN.mc.ws = null; FIN.mc.pick = new Set(); renderFinance(); }
   try { FIN.mc.ws = await call('mcGetWorkspace', [FIN.mc.month]); }
   catch (e) { if (handleAuthError(e)) return; FIN.mc.ws = { error: e.message }; }
   if (FIN.sub === 'close') renderFinance();
@@ -6133,8 +6133,11 @@ function mcItem(x, acct, locked) {
       else if (x.type === 'Bill') btns.push(d('mcNoBill', 'Not billed this month', ''));
       else if (x.type === 'Review') btns.push(d('mcUntracked', 'Not in a tracked account', ''));
     } else if (x.decided) btns.push(d('mcUndo', 'Undo'));
+    else if (x.match && (x.bucket === 'Matched' || x.bucket === 'Transfer')) btns.push('<button class="btn ghost small" data-fin="mcUnlink" data-match="' + esc(x.match) + '">Unlink</button>');
   }
-  return '<div class="task"><div class="li-main"><div class="t">' + esc(label) + '</div><div class="m">' + esc(meta) + '</div>' +
+  const tick = !locked && x.type === 'Bank' && !x.ok && !x.proposed && !x.lateFrom
+    ? '<input type="checkbox" data-mcpick="' + esc(x.ref) + '"' + (FIN.mc.pick.has(x.ref) ? ' checked' : '') + ' style="width:auto;margin:2px 10px 0 0;flex:none" aria-label="Tick to link">' : '';
+  return '<div class="task" style="align-items:flex-start">' + tick + '<div class="li-main"><div class="t">' + esc(label) + '</div><div class="m">' + esc(meta) + '</div>' +
     (btns.length ? '<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">' + btns.join('') + '</div>' : '') + '</div>' +
     '<div class="li-right ' + finSign(x.amount) + '" style="font-weight:700">' + esc(money2(x.amount)) + '</div></div>';
 }
@@ -6170,6 +6173,9 @@ function mcWorkspace() {
     h += '</div>';
     const all = a.bank.concat(a.ledger, a.bills).sort((x, y) => String(x.date || x.due).localeCompare(String(y.date || y.due)));
     const todo = all.filter((x) => !x.ok), done = all.filter((x) => x.ok);
+    const picked = a.bank.filter((x) => FIN.mc.pick.has(x.ref));
+    if (picked.length && !L) h += '<div class="card" style="position:sticky;top:8px;z-index:5"><div class="row" style="justify-content:space-between"><span><b>' + picked.length + ' ticked</b> · ' + esc(money2(picked.reduce((s, x) => s + x.amount, 0))) + '</span>' +
+      '<span class="row" style="gap:6px"><button class="btn ghost small" data-fin="mcPickClear">Clear</button><button class="btn small" data-fin="mcLinkMany">Link to ledger row</button></span></div></div>';
     h += card('To sort', todo.length, todo.length ? todo.map((x) => mcItem(x, a.id, L)).join('') : '<div class="empty">' + (all.length ? 'Everything is sorted ✓' : 'No bank or ledger activity this month.') + '</div>');
     if (done.length) h += '<div class="card"><h2 data-fin="mcDone" style="cursor:pointer"><span>Sorted</span><span class="note">' + done.length + (FIN.mc.showDone ? ' · hide' : ' · show') + '</span></h2>' + (FIN.mc.showDone ? done.map((x) => mcItem(x, a.id, L)).join('') : '') + '</div>';
   }
@@ -6180,6 +6186,46 @@ function mcWorkspace() {
       : '<ul class="list">' + W.blockers.map((b) => '<li><div class="li-main"><div class="li-meta">' + esc(b) + '</div></div></li>').join('') + '</ul>') + '<div class="err" id="mcErr"></div></div>';
   }
   return h;
+}
+
+function mcBankOf(id) {
+  const W = FIN.mc.ws; if (!W) return null;
+  for (const a of W.accounts) { const x = a.bank.find((b) => b.ref === id); if (x) return x; }
+  return null;
+}
+
+async function mcLinkSheet(ids) {
+  const bank = ids.map(mcBankOf).filter(Boolean); if (!bank.length) return;
+  FIN.mc.lp = { bank: bank.map((x) => x.ref), ids: new Set(), armed: false };
+  const bt = bank.reduce((s, x) => s + x.amount, 0);
+  openSheet('<div id="finSheet"><h3>Link ' + bank.length + ' bank charge' + (bank.length === 1 ? '' : 's') + ' · ' + esc(money2(bt)) + '</h3>' +
+    '<p class="note">' + bank.map((x) => esc(dL(x.date) + ' · ' + (x.text || '') + ' · ' + money2(x.amount))).join('<br>') + '</p>' +
+    '<p class="note">Pick the ledger row (or rows) these charges add up to.</p>' +
+    '<input type="text" id="mclSearch" placeholder="Search vendor or description"><div id="mclTotal" class="note" style="margin:6px 0"></div><div id="mclList"><div class="empty">Loading ledger…</div></div>' +
+    '<div class="err" id="finErr2"></div><div class="row"><button class="btn ghost" data-fin="close">Cancel</button><button class="btn" data-fin="mcLinkSave" id="mclSave">Link</button></div></div>');
+  try { if (!FIN.ledger) FIN.ledger = await call('bfLedgerList'); } catch (e) { if (handleAuthError(e)) return; $('finErr2').textContent = e.message; return; }
+  mcLinkList();
+  $('mclSearch').oninput = mcLinkList;
+}
+function mcLinkList() {
+  const P = FIN.mc.lp; if (!$('mclList') || !P) return;
+  const first = P.bank.map(mcBankOf).filter(Boolean).map((x) => x.date).sort()[0];
+  const q = ($('mclSearch').value || '').toLowerCase();
+  const near = (l) => Math.abs((toDate(l.date) - toDate(first)) / 86400000) <= 60;
+  const list = FIN.ledger.filter((l) => P.ids.has(l.id) || (!l.linked && near(l) && (!q || (l.vendor + ' ' + l.description).toLowerCase().indexOf(q) !== -1))).slice(0, 60);
+  $('mclList').innerHTML = list.map((l) => '<label class="task" style="cursor:pointer"><input type="checkbox" data-mcl="' + esc(l.id) + '"' + (P.ids.has(l.id) ? ' checked' : '') + ' style="width:auto;margin:0 10px 0 0">' +
+    '<div class="li-main"><div class="t">' + esc(l.vendor || l.description) + '</div><div class="m">' + esc(l.id + ' · ' + dL(l.date) + ' · ' + String(l.description || '').slice(0, 90)) + '</div></div><div class="li-right ' + finSign(l.amount) + '">' + esc(money2(l.amount)) + '</div></label>').join('') || '<div class="empty">No unlinked ledger rows within 60 days match.</div>';
+  mcLinkTotal();
+}
+function mcLinkTotal(keep) {
+  const P = FIN.mc.lp; if (!P || !$('mclTotal')) return;
+  const bt = Math.round(P.bank.map(mcBankOf).filter(Boolean).reduce((s, x) => s + x.amount, 0) * 100) / 100;
+  const lt = Math.round(FIN.ledger.filter((l) => P.ids.has(l.id)).reduce((s, l) => s + l.amount, 0) * 100) / 100;
+  const d = Math.round((bt - lt) * 100) / 100, ok = Math.abs(d) <= (FIN.mc.ws.tolerance || 0.01);
+  if (!keep) { P.armed = false; if ($('mclSave')) $('mclSave').textContent = 'Link'; }
+  $('mclTotal').innerHTML = 'Bank ' + esc(money2(bt)) + ' · ledger ' + esc(money2(lt)) + ' (' + P.ids.size + ' picked) · ' +
+    (P.ids.size ? '<span class="' + (ok ? 'pos' : 'neg') + '">' + (ok ? 'balanced ✓' : 'off by ' + esc(money2(d))) + '</span>' : '<span class="warn">pick a ledger row</span>');
+  return { d, ok };
 }
 
 function mcTxn(id) {
@@ -6223,12 +6269,25 @@ async function mcAct(b, act, err) {
   };
   if (act === 'mcOpen') return mcLoad(ds.m);
   if (act === 'mcBack') { M.month = null; M.ws = null; renderFinance(); return; }
-  if (act === 'mcTab') { M.tab = ds.tab === 'm' ? 'm' : Number(ds.tab); M.armed = false; renderFinance(); return; }
+  if (act === 'mcTab') { M.tab = ds.tab === 'm' ? 'm' : Number(ds.tab); M.armed = false; M.pick = new Set(); renderFinance(); return; }
   if (act === 'mcDone') { M.showDone = !M.showDone; renderFinance(); return; }
   if (act === 'mcGoXc') { FIN.sub = 'xc'; renderFinance(); return; }
   if (act === 'mcSaveOpen') return go('mcSetOpening', [M.month, ds.acct, $('mcOpen').value.replace(/[^0-9.\-]/g, '')], 'Opening balance saved');
   if (act === 'mcSaveStmt') return go('mcSetStatement', [M.month, ds.acct, $('mcStmt').value.replace(/[^0-9.\-]/g, '')], 'Statement balance saved');
-  if (act === 'mcLink') { FIN.ledger = null; return finLinkSheet(ds.ref); }
+  if (act === 'mcLink') { FIN.ledger = null; return mcLinkSheet(Array.from(new Set([...M.pick, ds.ref]))); }
+  if (act === 'mcLinkMany') { FIN.ledger = null; return mcLinkSheet(Array.from(M.pick)); }
+  if (act === 'mcPickClear') { M.pick = new Set(); renderFinance(); return; }
+  if (act === 'mcLinkSave') {
+    const P = M.lp; if (!P || !P.ids.size) return err('Pick at least one ledger row.');
+    const t = mcLinkTotal(true);
+    if (!t.ok && !P.armed) { P.armed = true; b.textContent = 'Link anyway'; return err('These don’t add up: off by ' + money2(t.d) + '. Check the rows, or tap Link anyway.'); }
+    const ids = P.bank.slice(); M.pick = new Set();
+    return go('mcLinkBank', [M.month, ids, Array.from(P.ids), ''], 'Linked ' + ids.length + ' bank charge' + (ids.length === 1 ? '' : 's'));
+  }
+  if (act === 'mcUnlink') {
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to unlink'; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = 'Unlink'; } }, 5000); return; }
+    return go('mcUnlink', [M.month, ds.match], 'Unlinked; both sides are back in To sort');
+  }
   if (act === 'mcNew') { const x = mcFind(ds.t, ds.ref, ds.acct); if (x) mcNewSheet(x); return; }
   if (act === 'mcNewSave') {
     if (!$('mcCat').value) return err('Pick a category.');
@@ -6250,6 +6309,17 @@ async function mcAct(b, act, err) {
     return go('mcLockMonth', [M.month], M.ws.label + ' locked');
   }
 }
+
+$('finBody').addEventListener('change', (e) => {
+  const c = e.target.closest('[data-mcpick]'); if (!c) return;
+  if (c.checked) FIN.mc.pick.add(c.dataset.mcpick); else FIN.mc.pick.delete(c.dataset.mcpick);
+  renderFinance();
+});
+$('sheet').addEventListener('change', (e) => {
+  const c = e.target.closest('[data-mcl]'); if (!c || !FIN.mc.lp) return;
+  if (c.checked) FIN.mc.lp.ids.add(c.dataset.mcl); else FIN.mc.lp.ids.delete(c.dataset.mcl);
+  mcLinkTotal();
+});
 
 function finSettings(D) {
     const S = D.settings;
