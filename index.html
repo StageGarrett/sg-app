@@ -6093,22 +6093,165 @@
       : '<div class="empty">No bank transactions yet.</div>');
   }
 
-  function finClose(D) {
-    const by = {};
-    D.monthClose.forEach((r) => { const m = String(r.Month); (by[m] = by[m] || []).push(r); });
-    const months = Object.keys(by).sort().reverse();
-    if (!months.length) return '<div class="card"><div class="empty">Month Close fills in after the first sync, once accounts have starting balances.</div></div>';
-    return months.map((m) => card(m, by[m].length, by[m].map((r) => {
-      const st = r.Status, cls = st === 'Closed' || st === 'Matched' ? 'pos' : st === 'Floating' ? 'warn' : 'neg';
-      return '<div class="task"><div class="li-main"><div class="t">' + esc(r['Account Name'] || r['Account ID']) + ' · <span class="' + cls + '">' + esc(st) + '</span></div>' +
-        '<div class="m">Bank ' + esc(finMoney(r['Bank Ending Balance'])) + ' · ledger ' + esc(finMoney(r['Ledger Expected Balance'])) + (r.Difference !== '' ? ' · off ' + esc(finMoney(r.Difference)) : '') +
-        (r['In Transit Items'] ? '<br>In transit: ' + esc(r['In Transit Items']) + ' (' + esc(finMoney(r['In Transit Total'])) + ')' : '') + (r.Notes ? '<br>' + esc(r.Notes) : '') + '</div></div>' +
-        '<div class="li-right">' + (st === 'Closed' ? '<button class="btn ghost small" data-fin="reopen" data-m="' + esc(m) + '" data-a="' + esc(r['Account ID']) + '">Reopen</button>'
-          : '<button class="btn small" data-fin="closeMonth" data-m="' + esc(m) + '" data-a="' + esc(r['Account ID']) + '">Close</button>') + '</div></div>';
-    }).join(''))).join('') + '<p class="note" style="margin:8px 4px">Matched = bank and ledger agree. Floating = the gap is payments still in transit. Close locks the month for that account.</p>';
+  // ── Month Close workspaces (Dec 2 2026): month list → workspace (account tabs, tie-out, cross-check) → lock ──
+// Server: mcGetWorkspace, mcSetOpening, mcSetStatement, mcDecide, mcCreateLedgerFromBank, mcLockMonth. Locked months are read-only.
+FIN.mc = { month: null, ws: null, tab: 0, armed: false, pending: null, showDone: false };
+const MC_CLS = { 'Locked': 'pos', 'Ready to lock': 'pos', 'In progress': 'warn', 'Open': 'warn' };
+
+function finClose(D) {
+  if (FIN.mc.month) return mcWorkspace();
+  const rows = (D.close || []).slice().reverse();
+  if (!rows.length) return '<div class="card"><div class="empty">Month Close starts with September 2026.</div></div>';
+  return '<div class="card"><h2><span>Month Close</span><span class="note">tap a month</span></h2><ul class="list">' + rows.map((r) =>
+    '<li data-fin="mcOpen" data-m="' + esc(r.month) + '" style="cursor:pointer"><div class="li-main"><div class="li-title">' + esc(r.label) + '</div>' +
+    '<div class="li-meta">' + esc(r.tied + ' of ' + r.accounts + ' accounts tied out') + (r.locked ? ' · locked ' + esc(r.lockedAt) : r.blockers ? ' · ' + r.blockers + ' to do' : '') + '</div></div>' +
+    '<div class="li-right"><div class="' + (MC_CLS[r.status] || '') + '" style="font-weight:700">' + (r.locked ? '🔒 ' : '') + esc(r.status) + '</div>' +
+    (r.totalDiff ? '<div class="note neg">off ' + esc(money2(r.totalDiff)) + '</div>' : '') + '</div></li>').join('') + '</ul></div>' +
+    '<p class="note" style="margin:8px 4px">Each month: set the opening balance, sort every bank and ledger item, enter the statement ending balance, then lock. A locked month can’t be edited again; corrections go in the current open month.</p>';
+}
+
+async function mcLoad(m) {
+  if (m) { FIN.mc.month = m; FIN.mc.tab = 0; FIN.mc.armed = false; FIN.mc.showDone = false; FIN.mc.ws = null; renderFinance(); }
+  try { FIN.mc.ws = await call('mcGetWorkspace', [FIN.mc.month]); }
+  catch (e) { if (handleAuthError(e)) return; FIN.mc.ws = { error: e.message }; }
+  if (FIN.sub === 'close') renderFinance();
+}
+
+function mcItem(x, acct, locked) {
+  const dt = x.date ? dL(x.date) + ' · ' : '';
+  const label = x.type === 'Bill' ? x.name + ' · due ' + dL(x.due) : (x.text || '(no description)');
+  const side = x.type === 'Bank' ? 'Bank' : x.type === 'Bill' ? 'Expected bill' : 'Ledger';
+  let meta = side + ' · ' + dt + (x.type === 'Ledger' && x.category ? x.category + ' · ' : '') + x.bucket + (x.carried ? ' · carried in' : '') + (x.note ? ' · “' + x.note + '”' : '');
+  const d = (a, t, cls) => '<button class="btn ' + (cls || 'ghost') + ' small" data-fin="' + a + '" data-t="' + esc(x.type) + '" data-ref="' + esc(x.ref) + '" data-acct="' + esc(acct) + '">' + esc(t) + '</button>';
+  let btns = [];
+  if (!locked) {
+    if (!x.ok) {
+      if (x.proposed) btns.push(d('mcGoXc', 'Review in Cross-Check', ''));
+      else if (x.type === 'Bank' && !x.lateFrom) btns.push(d('mcLink', 'Link', ''), d('mcNew', 'New ledger row'), d('mcAdj', 'Adjustment'));
+      else if (x.type === 'Bank') btns.push(d('mcAdj', 'Adjustment', ''));
+      else if (x.type === 'Ledger') btns.push(d('mcTransit', 'In transit', ''), d('mcNotBank', 'Not at the bank'));
+      else if (x.type === 'Bill') btns.push(d('mcNoBill', 'Not billed this month', ''));
+      else if (x.type === 'Review') btns.push(d('mcUntracked', 'Not in a tracked account', ''));
+    } else if (x.decided) btns.push(d('mcUndo', 'Undo'));
+  }
+  return '<div class="task"><div class="li-main"><div class="t">' + esc(label) + '</div><div class="m">' + esc(meta) + '</div>' +
+    (btns.length ? '<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">' + btns.join('') + '</div>' : '') + '</div>' +
+    '<div class="li-right ' + finSign(x.amount) + '" style="font-weight:700">' + esc(money2(x.amount)) + '</div></div>';
+}
+
+function mcWorkspace() {
+  const W = FIN.mc.ws;
+  let h = '<div class="row" style="margin:12px 0 4px"><button class="btn ghost small" data-fin="mcBack">‹ All months</button><span style="flex:1"></span></div>';
+  if (!W) return h + '<div class="card"><div class="empty">Opening the month…</div></div>';
+  if (W.error) return h + '<div class="card"><div class="err">' + esc(W.error) + '</div></div>';
+  const L = W.locked;
+  h += '<div class="card"><h2><span>' + esc(W.label) + '</span><span class="' + (MC_CLS[W.status] || '') + '">' + (L ? '🔒 ' : '') + esc(W.status) + '</span></h2>' +
+    '<p class="note">' + esc(W.tied + ' of ' + W.accountsCount + ' accounts tied out') + (L ? ' · locked ' + esc(W.lockedAt) + '. Nothing in this month can be changed.' : '') + '</p></div>';
+  const tabs = W.accounts.map((a, i) => [i, a.name.replace(/^Business (Basic |Advantage )?/, '') + (a.tiedOut ? ' ✓' : a.unresolved ? ' · ' + a.unresolved : '')]);
+  const extra = W.review.length + W.late.length;
+  if (extra) tabs.push(['m', 'Month items' + (W.review.concat(W.late).filter((x) => !x.ok).length ? ' · ' + W.review.concat(W.late).filter((x) => !x.ok).length : '')]);
+  h += '<div class="chips">' + tabs.map((t) => '<button class="chip' + (String(FIN.mc.tab) === String(t[0]) ? ' on' : '') + '" data-fin="mcTab" data-tab="' + t[0] + '">' + esc(t[1]) + '</button>').join('') + '</div>';
+
+  if (FIN.mc.tab === 'm') {
+    h += card('Ledger rows with no account', W.review.length, W.review.length ? W.review.map((x) => mcItem(x, '*', L)).join('') + '<p class="note">These were paid by check, cash or a method that doesn’t name an account. Fix the payment method in the ledger, or mark it as not in a tracked account.</p>' : '<div class="empty">None.</div>');
+    if (W.late.length) h += card('Late bank items', W.late.length, W.late.map((x) => mcItem(x, x.account, L)).join('') + '<p class="note">These posted in a month that was already locked. Record each as an adjustment here.</p>');
+  } else {
+    const a = W.accounts[FIN.mc.tab] || W.accounts[0];
+    if (!a) return h + '<div class="card"><div class="empty">No tracked accounts this month.</div></div>';
+    const tie = (l, v, cls) => '<div class="row" style="justify-content:space-between;margin:4px 0"><span>' + l + '</span><b class="' + (cls || '') + '">' + v + '</b></div>';
+    h += '<div class="card"><h2><span>' + esc(a.name) + '</span><span class="' + (a.tiedOut ? 'pos' : 'warn') + '">' + (a.tiedOut ? 'tied out ✓' : 'not tied out') + '</span></h2>';
+    if (a.openingEditable) h += '<label class="f">Opening balance (' + esc(dL(a.startDay)) + ', from the statement)</label><div class="row"><input type="text" inputmode="decimal" id="mcOpen" value="' + (a.opening === null ? '' : esc(a.opening)) + '" placeholder="0.00" style="flex:1;margin:0"><button class="btn ghost small" data-fin="mcSaveOpen" data-acct="' + esc(a.id) + '">Save</button></div>';
+    else h += tie('Opening balance', esc(finMoney(a.opening)));
+    h += tie('+ Money in (bank)', esc(money2(a.moneyIn)), 'pos') + tie('− Money out (bank)', esc(money2(a.moneyOut)), 'neg') + tie('= Calculated ending', esc(finMoney(a.calcEnd)));
+    if (!L) h += '<label class="f">Statement ending balance (' + esc(dL(W.month + '-' + String(new Date(+W.month.slice(0, 4), +W.month.slice(5, 7), 0).getDate()).padStart(2, '0'))) + ')</label><div class="row"><input type="text" inputmode="decimal" id="mcStmt" value="' + (a.statementEnd === null ? '' : esc(a.statementEnd)) + '" placeholder="from the PDF statement" style="flex:1;margin:0"><button class="btn ghost small" data-fin="mcSaveStmt" data-acct="' + esc(a.id) + '">Save</button></div>';
+    else h += tie('Statement ending', esc(finMoney(a.statementEnd)));
+    h += tie('Difference', a.diff === null ? '—' : esc(money2(a.diff)), a.diff === null ? 'warn' : Math.abs(a.diff) <= W.tolerance ? 'pos' : 'neg');
+    if (a.inTransitCount) h += '<p class="note">' + a.inTransitCount + ' in transit (' + esc(money2(a.inTransitTotal)) + ') carries into next month.</p>';
+    h += '</div>';
+    const all = a.bank.concat(a.ledger, a.bills).sort((x, y) => String(x.date || x.due).localeCompare(String(y.date || y.due)));
+    const todo = all.filter((x) => !x.ok), done = all.filter((x) => x.ok);
+    h += card('To sort', todo.length, todo.length ? todo.map((x) => mcItem(x, a.id, L)).join('') : '<div class="empty">' + (all.length ? 'Everything is sorted ✓' : 'No bank or ledger activity this month.') + '</div>');
+    if (done.length) h += '<div class="card"><h2 data-fin="mcDone" style="cursor:pointer"><span>Sorted</span><span class="note">' + done.length + (FIN.mc.showDone ? ' · hide' : ' · show') + '</span></h2>' + (FIN.mc.showDone ? done.map((x) => mcItem(x, a.id, L)).join('') : '') + '</div>';
   }
 
-  function finSettings(D) {
+  if (!L) {
+    h += '<div class="card"><h2><span>Lock ' + esc(W.label) + '</span></h2>' + (W.canLock
+      ? '<p class="note">Every account ties out. Locking saves this month for good: no edits to its ledger rows, bank rows or decisions afterwards.</p><button class="btn' + (FIN.mc.armed ? '' : ' ghost') + '" data-fin="mcLock" style="width:100%">' + (FIN.mc.armed ? 'Tap again to lock for good' : '🔒 Lock ' + esc(W.label)) + '</button>'
+      : '<ul class="list">' + W.blockers.map((b) => '<li><div class="li-main"><div class="li-meta">' + esc(b) + '</div></div></li>').join('') + '</ul>') + '<div class="err" id="mcErr"></div></div>';
+  }
+  return h;
+}
+
+function mcTxn(id) {
+  const W = FIN.mc.ws; if (!W || !W.accounts) return null;
+  for (const a of W.accounts) { const x = a.bank.find((b) => b.ref === id); if (x) return { 'Txn ID': x.ref, 'Posted Date': x.date, Amount: x.amount, Vendor: x.text, Description: x.desc, 'Account ID': a.id }; }
+  return null;
+}
+
+function mcFind(t, ref, acct) {
+  const W = FIN.mc.ws; if (!W) return null;
+  if (t === 'Review') return W.review.find((x) => x.ref === ref);
+  const late = W.late.find((x) => x.ref === ref); if (late) return late;
+  const a = W.accounts.find((x) => x.id === acct); if (!a) return null;
+  return a.bank.concat(a.ledger, a.bills).find((x) => x.type === t && x.ref === ref);
+}
+
+function mcNoteSheet(title, why) {
+  openSheet('<div id="finSheet"><h3>' + esc(title) + '</h3><p class="note">' + esc(why) + '</p><label class="f">Note (required)</label><input type="text" id="mcNote" maxlength="300" placeholder="Why">' +
+    '<div class="err" id="finErr2"></div><div class="row"><button class="btn ghost" data-fin="close">Cancel</button><button class="btn" data-fin="mcNoteSave">Save</button></div></div>');
+}
+
+function mcNewSheet(x) {
+  const W = FIN.mc.ws, inc = x.amount > 0;
+  const cats = (W.categories || []).filter((c) => inc ? !/^expense/i.test(c.type) : !/^income/i.test(c.type));
+  FIN.mc.pending = { txn: x.ref };
+  openSheet('<div id="finSheet"><h3>New ledger row · ' + esc(money2(x.amount)) + '</h3><p class="note">' + esc(dL(x.date) + ' · ' + (x.text || '') + (x.desc && x.desc !== x.text ? ' · ' + x.desc : '')) + '<br>Adds the row to the ledger and links it to this bank transaction. It’s flagged so you remember the receipt.</p>' +
+    '<label class="f">Category</label><select id="mcCat"><option value="">Pick one</option>' + cats.map((c) => '<option>' + esc(c.name) + '</option>').join('') + '</select>' +
+    '<label class="f">Division</label><select id="mcDiv">' + FIN_DIVS.map((d) => '<option>' + esc(d) + '</option>').join('') + '</select>' +
+    '<label class="f">Vendor / payer</label><input type="text" id="mcVen" value="' + esc(x.text || '') + '">' +
+    '<label class="f">Description</label><input type="text" id="mcDesc" value="' + esc(x.desc || '') + '">' +
+    '<div class="err" id="finErr2"></div><div class="row"><button class="btn ghost" data-fin="close">Cancel</button><button class="btn" data-fin="mcNewSave">Add and link</button></div></div>');
+}
+
+async function mcAct(b, act, err) {
+  const M = FIN.mc, ds = b.dataset;
+  const go = async (fn, args, msg) => {
+    b.disabled = true;
+    try { await call(fn, args); if (msg) toast(msg); closeSheet(); FIN.ledger = null; await mcLoad(); loadFinance(true); }
+    catch (e) { if (handleAuthError(e)) return; const el = $('finErr2') || $('mcErr'); if (el) el.textContent = e.message; else toast(e.message); }
+    finally { b.disabled = false; }
+  };
+  if (act === 'mcOpen') return mcLoad(ds.m);
+  if (act === 'mcBack') { M.month = null; M.ws = null; renderFinance(); return; }
+  if (act === 'mcTab') { M.tab = ds.tab === 'm' ? 'm' : Number(ds.tab); M.armed = false; renderFinance(); return; }
+  if (act === 'mcDone') { M.showDone = !M.showDone; renderFinance(); return; }
+  if (act === 'mcGoXc') { FIN.sub = 'xc'; renderFinance(); return; }
+  if (act === 'mcSaveOpen') return go('mcSetOpening', [M.month, ds.acct, $('mcOpen').value.replace(/[^0-9.\-]/g, '')], 'Opening balance saved');
+  if (act === 'mcSaveStmt') return go('mcSetStatement', [M.month, ds.acct, $('mcStmt').value.replace(/[^0-9.\-]/g, '')], 'Statement balance saved');
+  if (act === 'mcLink') { FIN.ledger = null; return finLinkSheet(ds.ref); }
+  if (act === 'mcNew') { const x = mcFind(ds.t, ds.ref, ds.acct); if (x) mcNewSheet(x); return; }
+  if (act === 'mcNewSave') {
+    if (!$('mcCat').value) return err('Pick a category.');
+    return go('mcCreateLedgerFromBank', [M.month, M.pending.txn, { category: $('mcCat').value, division: $('mcDiv').value, vendor: $('mcVen').value.trim(), description: $('mcDesc').value.trim() }], 'Ledger row added and linked');
+  }
+  if (act === 'mcTransit') return go('mcDecide', [M.month, ds.acct, 'Ledger', ds.ref, 'In transit', ''], 'Marked in transit; it carries into next month');
+  if (act === 'mcNoBill') return go('mcDecide', [M.month, ds.acct, 'Bill', ds.ref, 'Not billed this month', ''], 'Marked not billed');
+  if (act === 'mcUndo') return go('mcDecide', [M.month, ds.acct, ds.t, ds.ref, '', ''], 'Undone');
+  const notes = {
+    mcAdj: ['Bank', 'Bank-only adjustment', 'Bank-only adjustment', 'Bank fees, interest or anything that won’t get a ledger row. Say what it is.'],
+    mcNotBank: ['Ledger', 'Not at the bank', 'Not at the bank', 'The ledger row won’t clear this account (wrong account, cash, never happened). Say why.'],
+    mcUntracked: ['Review', 'Not in a tracked account', 'Not in a tracked account', 'Paid from somewhere that isn’t one of your linked accounts. Say where.']
+  };
+  if (notes[act]) { const n = notes[act]; M.pending = { t: n[0], ref: ds.ref, acct: ds.acct, bucket: n[1] }; return mcNoteSheet(n[2], n[3]); }
+  if (act === 'mcNoteSave') { const note = $('mcNote').value.trim(); if (!note) return err('Add a short note saying why.'); const p = M.pending; return go('mcDecide', [M.month, p.acct, p.t, p.ref, p.bucket, note], 'Saved'); }
+  if (act === 'mcLock') {
+    if (!M.armed) { M.armed = true; renderFinance(); setTimeout(() => { if (M.armed) { M.armed = false; if (FIN.sub === 'close') renderFinance(); } }, 6000); return; }
+    M.armed = false;
+    return go('mcLockMonth', [M.month], M.ws.label + ' locked');
+  }
+}
+
+function finSettings(D) {
     const S = D.settings;
     const num = (k, l, step, note) => '<label class="f">' + esc(l) + '</label><div class="row"><input type="text" inputmode="decimal" id="fs_' + k + '" value="' + esc(S[k]) + '" style="flex:1;margin:0"><button class="btn ghost small" data-fin="saveSetting" data-k="' + k + '">Save</button></div>' + (note ? '<p class="note">' + note + '</p>' : '');
     let h = '<div class="card"><h2><span>Admin settings</span></h2>' +
@@ -6124,7 +6267,7 @@
     return h;
   }
 
-  function finTxn(id) { return FIN.data && FIN.data.bank.concat(FIN.data.unmatched).find((r) => r['Txn ID'] === id); }
+  function finTxn(id) { return (FIN.data && FIN.data.bank.concat(FIN.data.unmatched).find((r) => r['Txn ID'] === id)) || mcTxn(id); }
   function finAcctName(id) { const a = FIN.data && FIN.data.accounts.find((x) => x.id === id); return a ? a.name : (id || ''); }
 
   function finTxnSheet(id) {
@@ -6187,7 +6330,7 @@
     const err = (m) => { const el = $('finErr2') || $('finConnErr'); if (el) el.textContent = m; else toast(m); };
     const run = async (fn, args, msg, reload) => {
       b.disabled = true;
-      try { await call(fn, args); if (msg) toast(msg); if (reload !== false) { closeSheet(); FIN.ledger = null; await loadFinance(true); } }
+      try { await call(fn, args); if (msg) toast(msg); if (reload !== false) { closeSheet(); FIN.ledger = null; await loadFinance(true); if (FIN.mc.month) await mcLoad(); } }
       catch (e) { if (handleAuthError(e)) return; err(e.message); } finally { b.disabled = false; }
     };
     if (act === 'close') { closeSheet(); return; }
@@ -6197,9 +6340,8 @@
     if (act === 'approve') return run('bfDecideMatch', [id, 'Approved'], 'Match approved');
     if (act === 'reject') return run('bfDecideMatch', [id, 'Rejected'], 'Rejected; it won’t be proposed again');
     if (act === 'resolve') return run('bfResolveFlag', [id, 'Resolved in app'], 'Flag resolved');
-    if (act === 'closeMonth') return run('bfSetMonthStatus', [b.dataset.m, b.dataset.a, 'Closed', ''], 'Month closed');
-    if (act === 'reopen') return run('bfSetMonthStatus', [b.dataset.m, b.dataset.a, 'Open', ''], 'Month reopened');
-    if (act === 'saveSetting') { const k = b.dataset.k; return run('bfSetSetting', [k, $('fs_' + k).value], 'Saved'); }
+    if (act.indexOf('mc') === 0) return mcAct(b, act, err);
+if (act === 'saveSetting') { const k = b.dataset.k; return run('bfSetSetting', [k, $('fs_' + k).value], 'Saved'); }
     if (act === 'link') return finLinkSheet(id);
     if (act === 'saveLink') { if (!FIN.pick.ids.size) return err('Pick at least one ledger row.'); return run('bfLinkManual', [[FIN.pick.bank], Array.from(FIN.pick.ids), $('flNote').value.trim()], 'Linked'); }
     if (act === 'saveTxn') return run('bfUpdateBankRow', [id, { Division: $('ftDiv').value, Category: $('ftCat').value.trim(), Vendor: $('ftVen').value.trim(), Tags: $('ftTags').value.trim(), Notes: $('ftNotes').value.trim(), 'Match Status': $('ftStat').value, Personal: $('ftStat').value === 'Personal' }], 'Saved');
