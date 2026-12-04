@@ -6103,7 +6103,7 @@
 
 
   // ═════════════ FINANCE · BANK FEED (Dec 2 2026) ═════════════
-  // Two sides + cross-check: Ledger (your system) vs Bank (SimpleFIN / CSV), matches, flags, month close.
+  // Two sides: Ledger (your system) vs Bank (SimpleFIN / CSV), matches, flags, month close.
   // Server actions: bfGetFinance, bfConnect, bfDisconnect, bfSetSetting, bfUpdateBankRow, bfDecideMatch,
   // bfLinkManual, bfResolveFlag, bfSetMonthStatus, bfSetAccount, bfRunNow, bfLedgerList (all admin-only).
   const FIN = { data: null, sub: 'close', ledger: null, pick: null, busy: false };
@@ -6142,7 +6142,7 @@
       : '<div class="empty">No bank transactions yet.</div>');
   }
 
-  // ── Month Close workspaces (Dec 2 2026): month list → workspace (account tabs, tie-out, cross-check) → lock ──
+  // ── Month Close workspaces (Dec 2 2026): month list → workspace (account tabs, tie-out, matches) → lock ──
 // Server: mcGetWorkspace, mcSetOpening, mcSetStatement, mcDecide, mcCreateLedgerFromBank, mcLockMonth. Locked months are read-only.
 FIN.mc = { month: null, ws: null, tab: 0, armed: false, pending: null, showDone: false, pick: new Set(), lp: null };
 const MC_CLS = { 'Locked': 'pos', 'Ready to lock': 'pos', 'In progress': 'warn', 'Open': 'warn' };
@@ -6170,12 +6170,12 @@ function mcItem(x, acct, locked) {
   const dt = x.date ? dL(x.date) + ' · ' : '';
   const label = x.type === 'Bill' ? x.name + ' · due ' + dL(x.due) : (x.text || '(no description)');
   const side = x.type === 'Bank' ? 'Bank' : x.type === 'Bill' ? 'Expected bill' : 'Ledger';
-  let meta = side + ' · ' + dt + (x.type === 'Ledger' && x.category ? x.category + ' · ' : '') + x.bucket + (x.carried ? ' · carried in' : '') + (x.note ? ' · “' + x.note + '”' : '');
+  let meta = side + ' · ' + dt + (x.type === 'Ledger' && x.category ? x.category + ' · ' : '') + x.bucket + (x.proposed && x.type === 'Bank' && x.ledger ? ' with ' + x.ledger : '') + (x.proposed && x.type === 'Ledger' && x.match ? ' (' + x.match + ')' : '') + (x.carried ? ' · carried in' : '') + (x.note ? ' · “' + x.note + '”' : '');
   const d = (a, t, cls) => '<button class="btn ' + (cls || 'ghost') + ' small" data-fin="' + a + '" data-t="' + esc(x.type) + '" data-ref="' + esc(x.ref) + '" data-acct="' + esc(acct) + '">' + esc(t) + '</button>';
   let btns = [];
   if (!locked) {
     if (!x.ok) {
-      if (x.proposed) btns.push(d('mcGoXc', 'Review in Cross-Check', ''));
+      if (x.proposed) { if (x.match) btns.push('<button class="btn small" data-fin="mcApprove" data-match="' + esc(x.match) + '">' + (/transfer/i.test(x.bucket) ? 'Yes, transfer' : 'Approve match') + '</button>', '<button class="btn ghost small" data-fin="mcReject" data-match="' + esc(x.match) + '">Not it</button>'); }
       else if (x.type === 'Bank' && !x.lateFrom) btns.push(d('mcLink', 'Link', ''), d('mcNew', 'New ledger row'), d('mcXfer', 'Transfer'), d('mcIgnore', 'Ignore'), d('mcAdj', 'Adjustment'));
       else if (x.type === 'Bank') btns.push(d('mcAdj', 'Adjustment', ''));
       else if (x.type === 'Ledger') btns.push(d('mcTransit', 'In transit', ''), d('mcNotBank', 'Not at the bank'));
@@ -6267,6 +6267,8 @@ function mcLinkList() {
     '<div class="li-main"><div class="t">' + esc(l.vendor || l.description) + '</div><div class="m">' + esc(l.id + ' · ' + dL(l.date) + ' · ' + String(l.description || '').slice(0, 90)) + '</div></div><div class="li-right ' + finSign(l.amount) + '">' + esc(money2(l.amount)) + '</div></label>').join('') || '<div class="empty">No unlinked ledger rows within 60 days match.</div>';
   mcLinkTotal();
 }
+// A shortfall small enough to be a processor fee (bank got less in, or paid more out, than the ledger says).
+const feeOk = (lt, bt) => { const f = Math.round((lt - bt) * 100) / 100; return f > 0.009 && f <= Math.max(1, Math.abs(lt) * 0.15); };
 function mcLinkTotal(keep) {
   const P = FIN.mc.lp; if (!P || !$('mclTotal')) return;
   const bt = Math.round(P.bank.map(mcBankOf).filter(Boolean).reduce((s, x) => s + x.amount, 0) * 100) / 100;
@@ -6274,7 +6276,8 @@ function mcLinkTotal(keep) {
   const d = Math.round((bt - lt) * 100) / 100, ok = Math.abs(d) <= (FIN.mc.ws.tolerance || 0.01);
   if (!keep) { P.armed = false; if ($('mclSave')) $('mclSave').textContent = 'Link'; }
   $('mclTotal').innerHTML = 'Bank ' + esc(money2(bt)) + ' · ledger ' + esc(money2(lt)) + ' (' + P.ids.size + ' picked) · ' +
-    (P.ids.size ? '<span class="' + (ok ? 'pos' : 'neg') + '">' + (ok ? 'balanced ✓' : 'off by ' + esc(money2(d))) + '</span>' : '<span class="warn">pick a ledger row</span>');
+    (P.ids.size ? '<span class="' + (ok ? 'pos' : 'neg') + '">' + (ok ? 'balanced ✓' : 'off by ' + esc(money2(d))) + '</span>' : '<span class="warn">pick a ledger row</span>') +
+(P.ids.size && feeOk(lt, bt) ? '<div style="margin-top:6px"><button class="btn small" data-fin="mcLinkFee">Add a ' + esc(money2(Math.round((lt - bt) * 100) / 100)) + ' fee row and link</button><div class="note" style="font-size:12px">For payouts that land short (Venmo, PayPal, card fees). Adds a Merchant / Processing Fees row for the difference.</div></div>' : '');
   return { d, ok };
 }
 
@@ -6321,7 +6324,8 @@ async function mcAct(b, act, err) {
   if (act === 'mcBack') { M.month = null; M.ws = null; renderFinance(); return; }
   if (act === 'mcTab') { M.tab = ds.tab === 'm' ? 'm' : Number(ds.tab); M.armed = false; M.pick = new Set(); renderFinance(); return; }
   if (act === 'mcDone') { M.showDone = !M.showDone; renderFinance(); return; }
-  if (act === 'mcGoXc') { FIN.sub = 'xc'; renderFinance(); return; }
+  if (act === 'mcApprove') return go('bfDecideMatch', [ds.match, 'Approved', 'Approved in Month Close'], 'Match approved');
+if (act === 'mcReject') return go('bfDecideMatch', [ds.match, 'Rejected', 'Rejected in Month Close'], 'Got it. Both sides are back in To sort.');
   if (act === 'mcSaveOpen') return go('mcSetOpening', [M.month, ds.acct, $('mcOpen').value.replace(/[^0-9.\-]/g, '')], 'Opening balance saved');
   if (act === 'mcSaveStmt') return go('mcSetStatement', [M.month, ds.acct, $('mcStmt').value.replace(/[^0-9.\-]/g, '')], 'Statement balance saved');
   if (act === 'mcLink') { FIN.ledger = null; return mcLinkSheet(Array.from(new Set([...M.pick, ds.ref]))); }
@@ -6334,7 +6338,8 @@ async function mcAct(b, act, err) {
     const ids = P.bank.slice(); M.pick = new Set();
     return go('mcLinkBank', [M.month, ids, Array.from(P.ids), ''], 'Linked ' + ids.length + ' bank charge' + (ids.length === 1 ? '' : 's'));
   }
-  if (act === 'mcUnlink') {
+  if (act === 'mcLinkFee') { const P = M.lp; if (!P || !P.ids.size) return err('Pick at least one ledger row.'); const ids = P.bank.slice(); M.pick = new Set(); return go('mcLinkWithFee', [M.month, ids, Array.from(P.ids), ''], 'Fee row added and linked'); }
+if (act === 'mcUnlink') {
     if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to unlink'; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = 'Unlink'; } }, 5000); return; }
     return go('mcUnlink', [M.month, ds.match], 'Unlinked; both sides are back in To sort');
   }
@@ -6627,7 +6632,8 @@ if (act === 'saveSetting') { const k = b.dataset.k; return run('bfSetSetting', [
       const list = FIN.ledger.filter((l) => REV.link.ids.has(l.id) || (!l.linked && Math.sign(l.amount) === Math.sign(x.amount) && (q ? (l.id + ' ' + l.vendor + ' ' + l.description).toLowerCase().indexOf(q) > -1 : near(l)))).slice(0, 60);
       $('rlList').innerHTML = list.map((l) => '<label class="task" style="cursor:pointer"><input type="checkbox" data-rl="' + esc(l.id) + '"' + (REV.link.ids.has(l.id) ? ' checked' : '') + ' style="width:auto;margin:0 10px 0 0"><div class="li-main"><div class="t">' + esc(l.vendor || l.description) + '</div><div class="m">' + esc(l.id + ' · ' + dL(l.date) + ' · ' + String(l.description || '').slice(0, 70)) + '</div></div><div class="li-right">' + esc(money2(l.amount)) + '</div></label>').join('') || '<div class="empty">No unlinked rows match. Try a search, or use Add to ledger instead.</div>';
       const t = FIN.ledger.filter((l) => REV.link.ids.has(l.id)).reduce((a, l) => a + l.amount, 0), d = Math.round((x.amount - t) * 100) / 100;
-      $('rlTot').innerHTML = REV.link.ids.size ? 'Ledger ' + esc(money2(t)) + ' vs bank ' + esc(money2(x.amount)) + ' · ' + (Math.abs(d) < 0.011 ? '<span class="pos">balanced ✓</span>' : '<span class="neg">off by ' + esc(money2(d)) + '</span>') : '<span class="warn">pick a row</span>';
+      $('rlTot').innerHTML = (REV.link.ids.size ? 'Ledger ' + esc(money2(t)) + ' vs bank ' + esc(money2(x.amount)) + ' · ' + (Math.abs(d) < 0.011 ? '<span class="pos">balanced ✓</span>' : '<span class="neg">off by ' + esc(money2(d)) + '</span>') : '<span class="warn">pick a row</span>') +
+(REV.link.ids.size && feeOk(t, x.amount) ? '<div style="margin-top:6px"><button class="btn small" data-rv="linkFee" data-id="' + esc(x.id) + '">Add a ' + esc(money2(Math.round((t - x.amount) * 100) / 100)) + ' fee row and link</button></div>' : '');
     };
     REV.link.draw = draw; draw();
     $('rlQ').oninput = draw;
@@ -6664,7 +6670,8 @@ if (act === 'saveSetting') { const k = b.dataset.k; return run('bfSetSetting', [
       if (!alloc.length) return err('Tick at least one gig or invoice.');
       return go('bfMatchJobs', [id, alloc, Number(String($('rjFee').value).replace(/[$,\s]/g, '')) || 0, ''], 'Payment recorded and linked');
     }
-    if (a === 'linkGo') { if (!REV.link.ids.size) return err('Pick at least one ledger row.'); return go('bfLinkManual', [[id], Array.from(REV.link.ids), 'Linked from To review'], 'Linked'); }
+    if (a === 'linkFee') { if (!REV.link.ids.size) return err('Pick at least one ledger row.'); return go('mcLinkWithFee', ['', [id], Array.from(REV.link.ids), 'Linked from To review with a fee row'], 'Fee row added and linked'); }
+if (a === 'linkGo') { if (!REV.link.ids.size) return err('Pick at least one ledger row.'); return go('bfLinkManual', [[id], Array.from(REV.link.ids), 'Linked from To review'], 'Linked'); }
     if (a === 'setAcct') { const v = document.querySelector('[data-acct="' + id + '"]').value; if (!v) return toast('Pick the account first.'); return go('updateLedgerEntry', [id, { method: v, note: 'Account set in To review' }], id + ' saved'); }
     if (a === 'okFlag') { const n = (document.querySelector('[data-fnote="' + id + '"]') || {}).value || ''; return go('resolveFlag', [id, n.trim() || 'Checked in To review'], 'Marked as checked'); }
     if (a === 'editFlag') {
