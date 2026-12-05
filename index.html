@@ -5420,6 +5420,7 @@
       ovwData = { m: r[0].data || {}, divisions: (r[1].ok && r[1].data && r[1].data.divisions) || [] };
       renderOverview();
       if (!FIN.data) call('bfGetFinance').then((d) => { FIN.data = d; if (moneyView === 'ovw') renderOverview(); }).catch(() => {});
+      call('finAccounts').then((d) => { OA.data = d; if (moneyView === 'ovw') renderOverview(); }).catch(() => {});
       refreshReviewCount().then(() => { if (moneyView === 'ovw') renderOverview(); });
     } catch (e) { if (handleAuthError(e)) return; $('ovwErr').textContent = navigator.onLine === false ? 'You’re offline.' : e.message; }
   }
@@ -5446,7 +5447,7 @@
       k('Cash in the bank', money(F.combined.actual), esc(F.accounts.length + ' account' + (F.accounts.length === 1 ? '' : 's') + ' · synced ' + (F.lastSync || 'never')), '', 'bank') +
       k('To review', RQ ? esc(RQ.count) : '…', RQ ? esc(RQ.bank.length + ' bank · ' + RQ.flags.length + ' flag' + (RQ.flags.length === 1 ? '' : 's') + ' · ' + RQ.needAccount.length + ' need' + (RQ.needAccount.length === 1 ? 's' : '') + ' an account') : 'checking', RQ && RQ.count ? 'warn' : 'pos', 'rev') + '</div>' +
       '<div class="card" style="margin:0 0 10px"><ul class="list">' + F.accounts.map((a) => li(a.name, a.type || '', money2(a.actual), '')).join('') + '</ul></div>' : '';
-    $('ovwBody').innerHTML = cash + '<div class="row" style="margin:4px 2px 10px"><div class="group-h" style="margin:0;flex:1">Month</div><select id="ovwSel" style="width:auto;margin:0">' + months.slice().reverse().map((m) => '<option value="' + m + '"' + (m === sel ? ' selected' : '') + '>' + esc(ymLabelM(m)) + '</option>').join('') + '</select></div>' +
+    $('ovwBody').innerHTML = cash + oaOverview(k) + '<div class="row" style="margin:4px 2px 10px"><div class="group-h" style="margin:0;flex:1">Month</div><select id="ovwSel" style="width:auto;margin:0">' + months.slice().reverse().map((m) => '<option value="' + m + '"' + (m === sel ? ' selected' : '') + '>' + esc(ymLabelM(m)) + '</option>').join('') + '</select></div>' +
       '<div class="ogrid">' + k('Money in', money(cur.inc), esc(ymLabelM(sel)), 'pos') + k('Money out', money(cur.exp), esc(ymLabelM(sel)), 'neg') + k('Net', money(cur.net), esc(ymLabelM(sel)), cur.net < 0 ? 'neg' : 'pos') +
         k('Net ' + esc(yr) + ' to date', money(ytd), money(yi) + ' in · ' + money(ye) + ' out', ytd < 0 ? 'neg' : '') +
         k('Tax set-aside target', money(reserve), pct + '% of ' + esc(yr) + ' net · tap to change', '', 'tax') +
@@ -5461,7 +5462,11 @@
   $('ovwBody').addEventListener('click', (e) => {
     const m = e.target.closest('[data-ovm]'); if (m) { ovwMonth = m.dataset.ovm; renderOverview(); return; }
     const d = e.target.closest('[data-ovdiv]'); if (d) { const sel = $('ovwSel') ? $('ovwSel').value : ''; ledF = { q: '', month: sel, division: d.dataset.ovdiv, type: '' }; ledFilter = 'recent'; setMoneyView('led'); return; }
+    const oa = e.target.closest('[data-oa]'); if (oa) { const x = oaFind(oa.dataset.oa); if (x) oaAcctSheet(x); return; }
+    const ob = e.target.closest('[data-oab]'); if (ob) { oaAct(ob); return; }
     const a = e.target.closest('[data-ova]'); if (!a) return;
+    if (a.dataset.ova === 'oaCash') { const c = (OA.data && OA.data.accounts || []).filter((x) => x.kind === 'Cash'); if (c.length === 1) oaAcctSheet(c[0]); else if (!c.length) oaEditSheet(null, 'Cash'); return; }
+    if (a.dataset.ova === 'oaOwe') { const c = (OA.data && OA.data.accounts || []).filter((x) => x.kind !== 'Cash'); if (c.length === 1) oaAcctSheet(c[0]); else if (!c.length) oaEditSheet(null, 'Credit card'); return; }
     if (a.dataset.ova === 'tax') settingsSheet();
     else if (a.dataset.ova === 'inv') setMoneyView('inv');
     else if (a.dataset.ova === 'bank') setMoneyView('btx');
@@ -5469,6 +5474,120 @@
     else if (a.dataset.ova === 'flags') { ledF = { q: '', month: '', division: '', type: '' }; ledFilter = 'flags'; setMoneyView('led'); }
   });
   $('ovwBody').addEventListener('change', (e) => { if (e.target.id === 'ovwSel') { ovwMonth = e.target.value; renderOverview(); } });
+
+  // ================= CASH BOX, CARDS AND LOANS (Dec 4, 2026) =================
+  // finAccounts -> {accounts:[{id,name,kind:'Cash'|'Credit card'|'Loan',label,balance,owed?,limit?,available?,promoEnd?,daysLeft?,perMonth?,lastCount,lastCountDate,recent:[]}], cashTotal, owedTotal, labels:[]}
+  // finTransfer({from,to,amount,date,note})  finCountCash(id, counted, division, note)  finSaveAccount({...})  bfTransferFromBank(txnId, label, note)
+  const OA = { data: null };
+  const oaFind = (id) => OA.data && OA.data.accounts.find((a) => a.id === id);
+  const oaNum = (v) => Number(String(v || '').replace(/[$,\s]/g, '')) || 0;
+  function oaSub(a) {
+    if (a.kind === 'Cash') return a.lastCountDate ? 'Counted ' + money2(a.lastCount) + ' · ' + dL(a.lastCountDate) : 'Cash box';
+    const bits = [a.kind];
+    if (a.perMonth && a.daysLeft > 0) bits.push('pay ' + money2(a.perMonth) + '/mo to clear by ' + dL(a.promoEnd));
+    else if (a.promoEnd && a.owed > 0 && a.daysLeft <= 0) bits.push('promo ended ' + dL(a.promoEnd));
+    if (a.available != null) bits.push(money2(a.available) + ' available');
+    return bits.join(' · ');
+  }
+  function oaOverview(k) {
+    const O = OA.data; if (!O) return '';
+    if (!O.accounts.length) return '<div class="card" style="margin:0 0 10px"><div class="row"><div style="flex:1" class="note">Track the merch cash box and store cards or loans here.</div><button class="btn small" data-oab="new">Set up</button></div></div>';
+    const owe = O.accounts.filter((a) => a.kind !== 'Cash' && a.owed > 0);
+    const soon = owe.filter((a) => a.daysLeft != null && a.daysLeft <= 45);
+    const oweSub = owe.length ? (soon.length ? soon[0].name + ': promo ends in ' + Math.max(0, soon[0].daysLeft) + ' days' : owe.map((a) => a.name).join(' · ')) : 'nothing owed';
+    return '<div class="ogrid" style="margin-bottom:10px">' + k('Cash on hand', money(O.cashTotal), 'tap to count or deposit', '', 'oaCash') + k('You owe', money(O.owedTotal), esc(oweSub), soon.length ? 'neg' : O.owedTotal ? 'warn' : 'pos', 'oaOwe') + '</div>' +
+      '<div class="card" style="margin:0 0 10px"><ul class="list">' + O.accounts.map((a) => '<li data-oa="' + esc(a.id) + '" style="cursor:pointer"><div class="li-main"><div class="li-title">' + esc(a.name) + '</div><div class="li-meta">' + esc(oaSub(a)) + '</div></div><div class="li-right ' + (a.kind === 'Cash' ? '' : a.owed ? 'neg' : '') + '">' + esc(a.kind === 'Cash' ? money2(a.balance) : (a.owed ? '−' : '') + money2(a.owed || 0)) + '</div></li>').join('') + '</ul>' +
+      '<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn small" data-oab="move">Move money</button><button class="btn ghost small" data-oab="count">Count cash</button><button class="btn ghost small" data-oab="new">Add account</button></div></div>';
+  }
+  function oaAcctSheet(a) {
+    const isCash = a.kind === 'Cash';
+    const head = isCash ? '<div class="okpi"><div class="l">In the box</div><div class="v">' + esc(money2(a.balance)) + '</div><div class="s">' + esc(a.lastCountDate ? 'last counted ' + money2(a.lastCount) + ' on ' + dL(a.lastCountDate) : 'not counted in the app yet') + '</div></div>'
+      : '<div class="okpi"><div class="l">You owe</div><div class="v ' + (a.owed ? 'neg' : 'pos') + '">' + esc(money2(a.owed || 0)) + '</div><div class="s">' + esc([a.limit ? 'limit ' + money2(a.limit) : '', a.available != null ? money2(a.available) + ' available' : ''].filter(Boolean).join(' · ')) + '</div></div>';
+    let promo = '';
+    if (!isCash && a.promoEnd && a.owed > 0) promo = '<div class="tip" style="margin:10px 0">' + (a.daysLeft > 0 ? '<b>Pay ' + esc(money2(a.perMonth)) + ' a month</b> to clear ' + esc(money2(a.owed)) + ' by ' + esc(dL(a.promoEnd)) + ' (' + esc(a.daysLeft) + ' days).' : '<b>The promo ended ' + esc(dL(a.promoEnd)) + '.</b>') + (a.promoNote ? '<br>' + esc(a.promoNote) : '') + '<br><span class="note">Deferred interest: if any of it is left after that date, the interest from the purchase date gets added.</span></div>';
+    const rec = (a.recent || []).map((r) => '<div class="task"><div class="li-main"><div class="t">' + esc(r.text || r.id) + '</div><div class="m">' + esc(r.id + ' · ' + dL(r.date) + ' · ' + (r.type === 'Transfer' ? 'moved' : r.type)) + '</div></div><div class="li-right ' + (r.amount < 0 ? '' : 'pos') + '">' + (r.amount < 0 ? '−' : '+') + esc(money2(Math.abs(r.amount))) + '</div></div>').join('');
+    openSheet('<div id="oaSheet"><h3>' + esc(a.name) + '</h3><p class="note">' + esc(a.kind + ' · ledger label “' + a.label + '”' + (a.openDate ? ' · tracked since ' + dL(a.openDate) : '')) + '</p>' + head + promo +
+      '<div class="row" style="gap:6px;margin:10px 0;flex-wrap:wrap">' + (isCash ? '<button class="btn small" data-oab="count" data-id="' + esc(a.id) + '">Count the box</button><button class="btn ghost small" data-oab="deposit" data-id="' + esc(a.id) + '">Deposit to the bank</button>'
+        : '<button class="btn small" data-oab="pay" data-id="' + esc(a.id) + '">Record a payment</button>') + '<button class="btn ghost small" data-oab="edit" data-id="' + esc(a.id) + '">Edit</button></div>' +
+      '<div class="group-h">Recent</div>' + (rec || '<div class="empty">Nothing since ' + esc(dL(a.openDate)) + '.</div>') +
+      '<p class="note" style="margin-top:10px">' + (isCash ? 'Cash sales, door money and cash you pay out (sound, photo) move this box when you add them to the ledger with the account “' + esc(a.label) + '”.' : 'Purchases on this card are expenses the day they’re charged. Payments to it are transfers, not expenses; only interest and fees are costs.') + '</p>' +
+      '<button class="btn ghost" data-oab="close" style="margin-top:6px">Close</button></div>');
+  }
+  function oaMoveSheet(pre) {
+    pre = pre || {};
+    const skip = /^(personal bank account|gk personal venmo|check)/i;
+    const labels = ((OA.data && OA.data.labels) || []).filter((l) => !skip.test(l));
+    const opt = (sel) => '<option value="">Pick one</option>' + labels.map((l) => '<option' + (l === sel ? ' selected' : '') + '>' + esc(l) + '</option>').join('');
+    openSheet('<div id="oaSheet"><h3>' + esc(pre.title || 'Move money') + '</h3><p class="note">Moves between your own accounts: cash deposits, taking out change, card or loan payments. Never income or an expense.</p>' +
+      '<label class="f">From</label><select id="oaFrom">' + opt(pre.from) + '</select><label class="f">To</label><select id="oaTo">' + opt(pre.to) + '</select>' +
+      '<label class="f">Amount</label><input type="text" inputmode="decimal" id="oaAmt" placeholder="0.00"><label class="f">Date</label><input type="date" id="oaDate" value="' + ymd(new Date()) + '">' +
+      '<label class="f">Note (optional)</label><input type="text" id="oaNote" placeholder="' + esc(pre.hint || 'Merch cash from the Minibar show') + '">' +
+      '<p class="note">If this also shows up at the bank, it’ll match on its own when the bank feed syncs. Bank-to-bank moves are sorted in To review instead.</p>' +
+      '<div class="err" id="oaErr"></div><div class="row"><button class="btn ghost" data-oab="close">Cancel</button><button class="btn" data-oab="moveGo">Save</button></div></div>');
+  }
+  function oaCountSheet(a) {
+    const divs = finDivs();
+    openSheet('<div id="oaSheet"><h3>Count ' + esc(a.name) + '</h3><p class="note">The ledger says there should be <b>' + esc(money2(a.balance)) + '</b>. Count what’s actually there.</p>' +
+      '<label class="f">Counted</label><input type="text" inputmode="decimal" id="oaCnt" placeholder="0.00">' +
+      '<div class="note" id="oaCntD" style="margin:6px 0"></div>' +
+      '<label class="f">Division for any difference</label><select id="oaCntDiv">' + divs.map((d) => '<option' + (d === 'Twisted Dragon' ? ' selected' : '') + '>' + esc(d) + '</option>').join('') + '</select>' +
+      '<label class="f">Note (optional)</label><input type="text" id="oaCntNote" placeholder="After the Minibar show">' +
+      '<p class="note">A difference is booked as cash over (other income) or cash short (an expense) so the box and the books agree again.</p>' +
+      '<div class="err" id="oaErr"></div><div class="row"><button class="btn ghost" data-oab="close">Cancel</button><button class="btn" data-oab="countGo" data-id="' + esc(a.id) + '">Save count</button></div></div>');
+    $('oaCnt').oninput = () => { const v = $('oaCnt').value; if (!String(v).trim()) { $('oaCntD').textContent = ''; return; } const d = Math.round((oaNum(v) - a.balance) * 100) / 100; $('oaCntD').innerHTML = Math.abs(d) < 0.01 ? '<span class="pos">Matches ✓</span>' : '<span class="' + (d > 0 ? 'pos' : 'neg') + '">' + (d > 0 ? 'Over by ' : 'Short by ') + esc(money2(Math.abs(d))) + '</span>'; };
+  }
+  function oaEditSheet(a, kind) {
+    a = a || { kind: kind || 'Credit card' };
+    const k0 = a.kind;
+    const owedOpen = a.open != null ? Math.abs(a.open) : '';
+    openSheet('<div id="oaSheet"><h3>' + (a.id ? 'Edit ' + esc(a.name) : 'Add an account') + '</h3>' +
+      '<label class="f">Kind</label><select id="oaKind">' + ((OA.data && OA.data.kinds) || ['Cash', 'Credit card', 'Loan']).map((x) => '<option' + (x === k0 ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' +
+      '<label class="f">Name</label><input type="text" id="oaName" value="' + esc(a.name || '') + '" placeholder="Sweetwater Card">' +
+      '<label class="f">Label used in the ledger’s Payment Method</label><input type="text" id="oaLabel" value="' + esc(a.label || '') + '" placeholder="Sweetwater Card 3424 (Synchrony)">' +
+      '<label class="f" id="oaOpenL">' + (k0 === 'Cash' ? 'Cash in it on the start date' : 'Owed on the start date') + '</label><input type="text" inputmode="decimal" id="oaOpen" value="' + esc(owedOpen) + '" placeholder="0.00">' +
+      '<label class="f">Start date (rows after this day count)</label><input type="date" id="oaOpenD" value="' + esc(a.openDate || ymd(new Date())) + '">' +
+      '<div id="oaCardW"' + (k0 === 'Cash' ? ' hidden' : '') + '><label class="f">Credit limit</label><input type="text" inputmode="decimal" id="oaLimit" value="' + esc(a.limit || '') + '">' +
+      '<label class="f">Promo / no-interest end date</label><input type="date" id="oaPromo" value="' + esc(a.promoEnd || '') + '"><label class="f">Promo note</label><input type="text" id="oaPromoN" value="' + esc(a.promoNote || '') + '" placeholder="6 months no interest on the Dec 3 purchase"></div>' +
+      '<details style="margin:8px 0"><summary class="note">Advanced matching</summary><label class="f">Ledger Payment Method text that counts (blank = the label; use | between options)</label><input type="text" id="oaMatch" value="' + esc(a.match || '') + '">' +
+      '<label class="f">Bank description that means a payment / deposit (for To review)</label><input type="text" id="oaBank" value="' + esc(a.bankText || '') + '" placeholder="synchrony|syncb"></details>' +
+      '<div class="err" id="oaErr"></div><div class="row"><button class="btn ghost" data-oab="close">Cancel</button><button class="btn" data-oab="editGo" data-id="' + esc(a.id || '') + '">Save</button></div></div>');
+    $('oaKind').onchange = () => { const c = $('oaKind').value === 'Cash'; $('oaCardW').hidden = c; $('oaOpenL').textContent = c ? 'Cash in it on the start date' : 'Owed on the start date'; };
+  }
+  async function oaAct(b) {
+    const a = b.dataset.oab, id = b.dataset.id, x = id ? oaFind(id) : null;
+    const err = (m) => { const e = $('oaErr'); if (e) e.textContent = m; else toast(m); };
+    const go = async (fn, args, msg) => {
+      b.disabled = true;
+      try { const r = await call(fn, args); toast(typeof msg === 'function' ? msg(r) : msg); closeSheet(); OA.data = await call('finAccounts'); ovwData && moneyView === 'ovw' && renderOverview(); ledData = null; ledgerCache = null; FIN.ledger = null; if (REV.data) refreshReviewCount(); }
+      catch (e) { if (handleAuthError(e)) return; err(e.message); } finally { b.disabled = false; }
+    };
+    const cashes = (OA.data && OA.data.accounts || []).filter((y) => y.kind === 'Cash');
+    const bank = ((OA.data && OA.data.labels) || []).find((l) => /9644/.test(l)) || '';
+    if (a === 'close') return closeSheet();
+    if (a === 'new') return oaEditSheet(null, cashes.length ? 'Credit card' : 'Cash');
+    if (a === 'edit') return oaEditSheet(x);
+    if (a === 'move') return oaMoveSheet({});
+    if (a === 'count') { const c = x || cashes[0]; if (!c) return oaEditSheet(null, 'Cash'); return oaCountSheet(c); }
+    if (a === 'deposit') return oaMoveSheet({ title: 'Deposit cash', from: x.label, to: bank, hint: 'Merch cash deposit' });
+    if (a === 'pay') return oaMoveSheet({ title: 'Payment to ' + x.name, from: bank, to: x.label, hint: 'Monthly payment' });
+    if (a === 'moveGo') {
+      const amt = oaNum($('oaAmt').value);
+      if (!$('oaFrom').value || !$('oaTo').value) return err('Pick both accounts.');
+      if (!amt) return err('Enter an amount.');
+      return go('finTransfer', [{ from: $('oaFrom').value, to: $('oaTo').value, amount: amt, date: $('oaDate').value, note: $('oaNote').value.trim() }], 'Saved · ' + money2(amt) + ' moved');
+    }
+    if (a === 'countGo') {
+      if (!String($('oaCnt').value).trim()) return err('Enter what you counted.');
+      return go('finCountCash', [id, oaNum($('oaCnt').value), $('oaCntDiv').value, $('oaCntNote').value.trim()], (r) => Math.abs(r.diff) < 0.01 ? 'Count matches ✓' : 'Count saved · ' + (r.diff > 0 ? 'over ' : 'short ') + money2(Math.abs(r.diff)) + ' booked');
+    }
+    if (a === 'editGo') {
+      const f = { id: id || '', kind: $('oaKind').value, name: $('oaName').value.trim(), label: $('oaLabel').value.trim(), open: oaNum($('oaOpen').value), openDate: $('oaOpenD').value,
+        limit: oaNum($('oaLimit').value), promoEnd: $('oaPromo').value, promoNote: $('oaPromoN').value.trim(), match: $('oaMatch').value.trim(), bankText: $('oaBank').value.trim() };
+      if (!f.name) return err('Give it a name.');
+      return go('finSaveAccount', [f], 'Saved');
+    }
+  }
+  $('sheet').addEventListener('click', (e) => { if (!$('oaSheet')) return; const b = e.target.closest('[data-oab]'); if (b) oaAct(b); });
 
   // ================= TASKS =================
   // LLC list (admin): getTasks -> {open:[], completed:[]}, fields id, task, division, assignee, due, priority, notes, source, completedAt
@@ -6550,6 +6669,12 @@ if (act === 'saveSetting') { const k = b.dataset.k; return run('bfSetSetting', [
         '<div class="row" style="margin-top:8px"><button class="btn small" data-rv="approve" data-id="' + esc(x.id) + '">' + (isX ? 'Yes, transfer' : 'Yes, that’s it') + '</button><button class="btn ghost small" data-rv="reject" data-id="' + esc(x.id) + '">Not it</button></div>';
       return h + '</div>';
     }
+    const T = x.transferHint;
+    if (T) {
+      h += '<div class="tip" style="margin-top:8px">' + esc(x.amount < 0 ? (T.kind === 'Cash' ? 'Cash taken out into ' : 'Looks like a payment to ') : (T.kind === 'Cash' ? 'Cash deposit from ' : 'Money from ')) + '<b>' + esc(T.name) + '</b>? A transfer, not an expense.</div>' +
+        '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><button class="btn small" data-rv="xfer" data-to="' + esc(T.label) + '" data-id="' + esc(x.id) + '">Yes, transfer</button><button class="btn ghost small" data-rv="add" data-id="' + esc(x.id) + '">Add to ledger</button><button class="btn ghost small" data-rv="other" data-id="' + esc(x.id) + '">Something else…</button></div>';
+      return h + '</div>';
+    }
     const J = x.jobs || [];
     const best = J[0] && J[0].score >= 5 ? J[0] : null;
     if (best) h += '<div class="tip" style="margin-top:8px">Pays <b>' + esc(best.label) + '</b>? ' + esc(money2(best.owed)) + ' owed' + (best.date ? ' · ' + esc(dL(best.date)) : '') + '</div>';
@@ -6639,7 +6764,10 @@ if (act === 'saveSetting') { const k = b.dataset.k; return run('bfSetSetting', [
     $('rlQ').oninput = draw;
   }
   function revOtherSheet(x) {
-    openSheet('<div id="revSheet"><h3>Not a business transaction?</h3><p class="note">' + esc(dL(x.date) + ' · ' + (x.text || '') + ' · ' + money2(x.amount)) + '</p>' +
+    const others = ((REV.data && REV.data.others) || []).filter((o) => o.kind === 'Cash' || (x.amount < 0) === (o.kind === 'Credit card') || o.kind === 'Loan');
+    const oh = others.map((o) => { const t = o.kind === 'Cash' ? (x.amount > 0 ? 'Cash deposit from ' : 'Cash taken out into ') + o.name : x.amount < 0 ? 'Payment to ' + o.name : 'Money borrowed from ' + o.name;
+      return '<div class="task" data-rv="xfer" data-to="' + esc(o.label) + '" data-id="' + esc(x.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(t) + '</div><div class="m">' + esc(o.kind === 'Cash' ? 'Moves money between the bank and the cash box. Not income or an expense.' : 'Changes what you owe. Not an expense; only interest and fees are.') + '</div></div></div>'; }).join('');
+    openSheet('<div id="revSheet"><h3>Not a business transaction?</h3><p class="note">' + esc(dL(x.date) + ' · ' + (x.text || '') + ' · ' + money2(x.amount)) + '</p>' + oh +
       '<div class="task" data-rv="mark" data-st="Transfer" data-id="' + esc(x.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">Transfer between my accounts</div><div class="m">Money moving from one of your accounts to another. Not income or an expense.</div></div></div>' +
       '<div class="task" data-rv="mark" data-st="Personal" data-id="' + esc(x.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">Personal</div><div class="m">Not a Stage Garrett transaction. Left out of the books.</div></div></div>' +
       '<div class="task" data-rv="mark" data-st="Ignore" data-id="' + esc(x.id) + '" style="cursor:pointer"><div class="li-main"><div class="t">Ignore</div><div class="m">Test deposits, account checks, or anything that nets to nothing.</div></div></div>' +
@@ -6660,6 +6788,7 @@ if (act === 'saveSetting') { const k = b.dataset.k; return run('bfSetSetting', [
     if (a === 'jobs') return revJobsSheet(x);
     if (a === 'link') return revLinkSheet(x);
     if (a === 'other') return revOtherSheet(x);
+    if (a === 'xfer') { OA.data = null; return go('bfTransferFromBank', [id, b.dataset.to, ''], 'Transfer recorded and linked'); }
     if (a === 'mark') return go('bfUpdateBankRow', [id, { 'Match Status': b.dataset.st, Personal: b.dataset.st === 'Personal' }], b.dataset.st === 'Transfer' ? 'Marked as a transfer' : b.dataset.st === 'Personal' ? 'Marked personal' : 'Ignored');
     if (a === 'addGo') {
       if (!$('raCat').value) return err('Pick a category.');
