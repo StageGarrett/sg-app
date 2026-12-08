@@ -1,6 +1,6 @@
 // Service worker: keeps the app shell available offline and loading fast.
 // API calls (POST to Apps Script) always go to the network and are never cached.
-const CACHE = 'sg-app-v33';
+const CACHE = 'sg-app-v34';
 const FONTS = 'sg-fonts-v1';
 const SHELL = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
