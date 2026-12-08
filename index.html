@@ -2890,7 +2890,7 @@
     const s = X.system;
     if (!s) { openSheet('<div id="hxSheet"><div class="empty">Loading…</div></div>'); call('getSystem').then((v) => { X.system = v; if ($('hxSheet')) systemSheet(); }).catch((e) => toast(e.message)); return; }
     const sevC = { high: '#e0533d', medium: '#d98a2b', low: 'var(--muted)' };
-    openSheet('<div id="hxSheet"><h3>System check</h3><p class="note">' + (s.auditAt ? 'Systems Auditor ran ' + esc(relTime(s.auditAt)) : 'The Systems Auditor hasn’t run yet (7:15 AM and 9:15 PM).') +
+    openSheet('<div id="hxSheet"><h3>System check</h3><p class="note">' + (s.auditAt ? 'Systems Auditor ran ' + esc(relTime(s.auditAt)) : 'The Systems Auditor hasn’t run yet (9:38 AM and 11:38 PM).') +
       (s.nextAudit ? ' · next run ' + esc(s.nextAudit) + ' · open findings clear themselves when fixed' : '') + '</p>' +
       '<div class="card">' + ((s.audit || []).map((f) => '<div class="task"><div class="li-main"><div class="m" style="margin:0 0 4px"><b style="color:' + (sevC[String(f.severity).toLowerCase()] || 'inherit') + '">' + esc(f.severity) + '</b><span>' + esc(f.area) + '</span>' + (f.status ? '<span>' + esc(f.status) + '</span>' : '') + '</div>' +
         '<div class="t" style="white-space:normal">' + esc(f.finding) + '</div>' + (f.where ? '<div class="m">' + linkText(f.where) + '</div>' : '') +
