@@ -54,7 +54,7 @@
   .btn:disabled{opacity:.6}
   .row{display:flex;gap:10px;align-items:center}
   .icon-btn{background:transparent;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 10px;cursor:pointer}
-  input[type=text],input[type=password],input[type=date],input[type=email],input[type=time],select,textarea{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
+  input[type=text],input[type=password],input[type=date],input[type=email],input[type=time],input[type=url],input[type=datetime-local],select,textarea{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
     background:#0d0d0f;color:var(--text);margin:6px 0 10px}
   textarea{min-height:70px;resize:vertical}
   label.f{font-size:13px;color:var(--muted)}
@@ -328,7 +328,7 @@
   .btn.small{font-size:11.5px;padding:9px 12px;letter-spacing:1.1px}
   .icon-btn{border:1px solid #000;background:var(--metal-hi);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 2px 0 #040405}
   .icon-btn:active{transform:translateY(1px)}
-  input[type=text],input[type=password],input[type=date],input[type=email],input[type=time],input[type=number],input[type=tel],input[type=datetime-local],select,textarea{
+  input[type=text],input[type=password],input[type=date],input[type=email],input[type=time],input[type=number],input[type=tel],input[type=datetime-local],input[type=url],select,textarea{
     background:#08090b;border:1px solid #000;box-shadow:inset 0 2px 4px rgba(0,0,0,.75),0 1px 0 var(--hair);color:var(--text);font-family:var(--font)}
   input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:inset 0 2px 4px rgba(0,0,0,.75),0 0 0 1px rgba(var(--accent-rgb),.5)}
   input[type=date],input[type=time],input[type=number],input[type=datetime-local]{font-family:var(--mono);font-size:14px}
@@ -416,6 +416,13 @@
     background:linear-gradient(180deg,#1d2025,#15171a);box-shadow:inset 0 1px 0 rgba(255,255,255,.05);transition:transform .07s}
   .sw2 button:active{transform:scale(.97)}
   .sw2 button.on{background:linear-gradient(180deg,#2f343c,#22262c);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),inset 0 -2px 0 currentColor}
+  .side-pick{position:relative;display:flex;align-items:center;gap:8px;background:linear-gradient(#1b1f25,#12151a);border:1px solid #2b313a;border-radius:2px;padding:0 10px;margin-top:4px}
+  .side-pick .led{flex:none}
+  .side-pick[data-side=sg] .led{background:#6f9fd8;box-shadow:0 0 8px rgba(111,159,216,.8)}
+  .side-pick[data-side=td] .led{background:#e9683a;box-shadow:0 0 8px rgba(233,104,58,.8)}
+  .side-pick select{appearance:none;-webkit-appearance:none;flex:1;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;width:auto!important;color:#e8ecf1;font:600 15px Barlow,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;padding:12px 20px 12px 0;min-width:0}
+  .side-pick select option,.side-pick select optgroup{background:#15181d;color:#e8ecf1;text-transform:none}
+  .side-caret{position:absolute;right:10px;color:#8a94a3;pointer-events:none}
   .sw2 button[data-side=sg].on{color:#a9c8f0;text-shadow:0 0 8px rgba(111,159,216,.7)}
   .sw2 button[data-side=td].on{color:#FDCB45;text-shadow:0 0 8px rgba(233,104,58,.8)}
   .sw2 button.on .led{background:currentColor;box-shadow:0 0 7px currentColor}
@@ -501,6 +508,13 @@
     <div id="homeErr" class="err"></div>
     <div id="content"></div>
     <div class="stale" id="stale"></div>
+  </section>
+
+  <!-- TIME CLOCK (Garrett only, LLC side) -->
+  <section id="tc" hidden>
+    <div class="hi">Time clock</div>
+    <div id="tcErr" class="err"></div>
+    <div id="tcBody"></div>
   </section>
 
   <!-- STAGE GARRETT AV (Garrett only) -->
@@ -667,7 +681,7 @@
   <div class="rack-ears"><i class="screw"></i><span class="rack-id">SG-01</span><i class="screw"></i></div>
   <div class="rack-brand"><img src="icons/icon-192.png" alt=""><div><div class="rb-name" id="rbName">Stage Garrett</div><div class="rb-sub" id="rbSub">LLC</div></div></div>
   <div class="rack-sec" id="sideSec" hidden><div class="rack-lbl">Side</div>
-    <div class="sw2" id="sideSwitch"><button data-side="sg"><i class="led"></i>Stage Garrett</button><button data-side="td"><i class="led"></i>Twisted Dragon</button></div></div>
+    <div class="side-pick"><i class="led"></i><select id="sideSelect" aria-label="Choose what to manage"></select><span class="side-caret">▾</span></div></div>
   <div class="rack-sec"><div class="rack-lbl">Channels</div><nav id="drawerNav"></nav></div>
   <div class="rack-sec"><div class="rack-lbl">System</div><div class="rack-sys"><button class="key wide" id="notifBtn"><span class="ic">◉</span><span class="lbl">Notifications</span></button><button class="key" id="refreshBtn"><span class="ic">↻</span><span class="lbl">Refresh</span></button><button class="key" id="menuBtn"><span class="ic">⏻</span><span class="lbl">Sign out</span></button></div></div>
   <div class="rack-foot"><i class="screw"></i><span id="rackUser"></span><i class="screw"></i></div>
@@ -776,6 +790,7 @@
     $('shows').hidden = !(signed && tab === 'shows');
     $('band').hidden = !(signed && tab === 'band');
     $('av').hidden = !(signed && tab === 'av');
+    $('tc').hidden = !(signed && tab === 'tc' && isAdmin());
     $('bandAdminBtn').hidden = !isAdmin();
     $('addShow').hidden = !(signed && tab === 'shows' && showsView === 'shows' && canShow('shows_edit'));
     $('addTask').hidden = !(signed && tab === 'tasks' && canAdd());
@@ -784,7 +799,7 @@
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     if (signed) syncMenu(); else { closeDrawer(); paintSide(); }
   }
-  function goTab(t) { sideFor(t); closeDrawer(); tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') { loadGigs(); setMoneyView(moneyView); refreshReviewCount(); } if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours() : loadShows()); if (t === 'band') loadBand(); if (t === 'av') loadAV(); }
+  function goTab(t) { sideFor(t); closeDrawer(); tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') { loadGigs(); setMoneyView(moneyView); refreshReviewCount(); } if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours() : loadShows()); if (t === 'band') loadBand(); if (t === 'av') loadAV(); if (t === 'tc') loadTC(); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -4226,7 +4241,8 @@
         (c.status === 'Paused' || c.status === 'Done' ? '<button class="btn ghost small" data-cp="archive" data-id="' + esc(c.id) + '">Archive</button>' : '') + '</div></div>'; }).join('') ||
       '<div class="card"><div class="empty">' + (ARCH.length ? 'No live campaigns. Archived ones are under Archive.' : 'No campaigns yet. Tap New campaign.') + '</div></div>';
     const batch = C.batch.filter((r) => (!sel || r.cid === sel) && liveIds.indexOf(r.cid) > -1), resp = C.responses.filter((r) => (!sel || r.cid === sel) && liveIds.indexOf(r.cid) > -1), nAppr = batch.filter((r) => r.status === 'Approved').length;
-    h += '<div class="chips"><button class="chip' + (campView === 'batch' ? ' on' : '') + '" data-cpview="batch">Today’s batch (' + batch.length + ')</button><button class="chip' + (campView === 'resp' ? ' on' : '') + '" data-cpview="resp">Responses (' + resp.length + ')</button></div>';
+    const respAct = resp.filter(respIsActive), respArc = resp.filter((r) => !respIsActive(r));
+    h += '<div class="chips"><button class="chip' + (campView === 'batch' ? ' on' : '') + '" data-cpview="batch">Today’s batch (' + batch.length + ')</button><button class="chip' + (campView === 'resp' ? ' on' : '') + '" data-cpview="resp">Active responses (' + respAct.length + ')</button><button class="chip' + (campView === 'rarch' ? ' on' : '') + '" data-cpview="rarch">Response archive (' + respArc.length + ')</button></div>';
     if (campView === 'batch') {
       if (batch.length) {
         h += '<div class="row" style="flex-wrap:wrap;margin:0 0 8px"><button class="btn ghost small" data-cp="approveAll">Approve all' + (sel ? '' : ' (all campaigns)') + '</button><button class="btn small" data-cp="send">Send approved (' + nAppr + ')</button>' +
@@ -4237,16 +4253,83 @@
           '<div class="row" style="margin-top:6px">' + (r.status !== 'Approved' ? '<button class="btn ghost small" data-cp="approve" data-id="' + esc(r.id) + '">Approve</button>' : '') + '<button class="btn ghost small" data-cp="skip" data-id="' + esc(r.id) + '">Skip</button></div></div>').join('') + '</div>';
       } else h += '<div class="card"><div class="empty">Nothing queued. Tap Build batch, or wait for the 6 AM run.</div></div>';
     } else {
-      const mailLink = (t) => 'https://mail.google.com/mail/u/?authuser=garrett@twisteddragon.rocks#all/' + encodeURIComponent(t);
-      h += resp.length ? '<div class="card">' + resp.map((r) => '<div class="task" style="display:block"><div class="row"><b style="flex:1">' + esc(r.name) + '</b><span class="note">' + esc(r.sentAt) + '</span></div>' +
-        '<div class="m"><span>' + esc(r.status) + '</span>' + (r.outcome ? '<b style="color:var(--text)">' + esc(r.outcome) + '</b>' : '') + '<span>' + esc(r.email) + '</span>' + (multi && !sel ? '<span>' + esc(campName(r.cid)) + '</span>' : '') + '</div>' +
-        respNote(r) +
-        '<div class="row" style="flex-wrap:wrap;margin-top:6px">' + (r.thread ? '<a class="btn ghost small" style="text-decoration:none" href="' + esc(mailLink(r.thread)) + '" target="_blank" rel="noopener">Open thread</a>' : '') +
-        respButtons(r) + '</div></div>').join('') + '</div>'
-        : '<div class="card"><div class="empty">No replies yet. Replies are checked every hour.</div></div>';
+      const list = campView === 'rarch' ? respArc : respAct;
+      h += campView === 'rarch'
+        ? '<p class="note">Handled replies. Tap one to read it again or change its outcome.</p>'
+        : '<p class="note">New replies land here. Tap one to read it and pick what happens next; it then moves to the archive.</p>';
+      h += list.length ? '<div class="card">' + list.map((r) => {
+        const tap = r.status === 'Replied';
+        return '<div class="task"' + (tap ? ' data-cpresp="' + esc(r.id) + '" style="display:block;cursor:pointer"' : ' style="display:block"') + '><div class="row"><b style="flex:1">' + esc(r.name) + '</b><span class="note">' + esc(r.sentAt) + '</span></div>' +
+          '<div class="m"><span>' + esc(r.status) + '</span>' + (r.outcome ? '<b style="color:var(--text)">' + esc(r.outcome) + '</b>' : (tap ? '<b style="color:#d9a43b">Needs a decision</b>' : '')) + '<span>' + esc(r.email) + '</span>' + (multi && !sel ? '<span>' + esc(campName(r.cid)) + '</span>' : '') + '</div>' +
+          respNote(r) + (tap ? '<div class="m"><span>' + (r.outcome ? 'Tap to read or change' : 'Tap to read the reply') + ' ›</span></div>' : '') +
+          (tap ? '' : '<div class="row" style="flex-wrap:wrap;margin-top:6px">' + respButtons(r) + '</div>') + '</div>';
+      }).join('') + '</div>'
+        : '<div class="card"><div class="empty">' + (campView === 'rarch' ? 'Nothing handled yet.' : 'No new replies. Replies are checked every hour.') + '</div></div>';
     }
     h += '<p class="note">Campaign emails send from garrett@twisteddragon.rocks, one personal email per contact, only when you tap Send approved. Each campaign has its own daily limit in Edit template.</p>';
     el.innerHTML = h;
+  }
+  // Responses (Dec 10): Active = replies still needing a decision (and opt-outs not yet verified); everything else is the archive.
+  const respIsActive = (r) => (r.status === 'Replied' && !r.outcome) || (r.status === 'Opted out' && !/^Opt-out confirmed/i.test(r.outcome || ''));
+  const CR_HELP = {
+    'Added': 'They’re in: added to their list or roster.', 'Wants files': 'They asked for the EPK, music or other files.', 'Passed': 'Not a fit.',
+    'Interested': 'Positive, no date yet. Marks the contact Responsive with a follow-up date.', 'Booking offer': 'They offered a date. Adds it to the booking pipeline.',
+    'Not now': 'Not now, maybe later. Notes a retouch-after date on the contact.', 'Submission form': 'They want a form filled out. Makes a band task with the link.'
+  };
+  const plusDays = (n) => ymd(new Date(Date.now() + n * 864e5));
+  async function campRespOpen(id) {
+    openSheet('<div id="crSheet"><h3>Reading reply…</h3><p class="note">Opening the email thread.</p><button class="btn ghost" id="crX">Close</button></div>');
+    $('crX').onclick = closeSheet;
+    let x;
+    try { x = await call('campRespInfo', [id]); } catch (er) { if (handleAuthError(er)) return; if ($('crSheet')) $('crSheet').innerHTML = '<h3>Couldn’t open it</h3><p class="err">' + esc(er.message) + '</p><button class="btn ghost" id="crX2">Close</button>'; if ($('crX2')) $('crX2').onclick = closeSheet; return; }
+    if (!$('crSheet')) return;
+    const mailLink = 'https://mail.google.com/mail/u/?authuser=garrett@twisteddragon.rocks#all/' + encodeURIComponent(x.thread || '');
+    let pick = x.outcome || '';
+    const links = (x.links || []).filter((u) => !/twisteddragon\.rocks|mail\.google|unsubscribe/i.test(u));
+    const extra = () => {
+      if (pick === 'Submission form') return '<label class="f">Submission form link</label>' +
+        (links.length ? '<div class="chips" style="flex-wrap:wrap">' + links.map((u, i) => '<button class="chip' + (i === 0 ? ' on' : '') + '" data-crlink="' + esc(u) + '" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(u.replace(/^https?:\/\//, '').slice(0, 60)) + '</button>').join('') + '</div><p class="note">Links found in their email. Tap one, or paste the right one below.</p>' : '<p class="note">No links found in the email. Paste the form link.</p>') +
+        '<input type="url" id="crLink" placeholder="https://…" value="' + esc(links[0] || '') + '">' +
+        (x.taskId ? '<p class="note">A band task already exists for this reply (' + esc(x.taskId) + '); it won’t be made twice.</p>' : '<p class="note">Makes a Twisted Dragon task “Submission form: ' + esc(x.name) + '”, due in a week, with this link.</p>');
+      if (pick === 'Interested') return '<label class="f">Follow up by</label><input type="date" id="crDate" value="' + plusDays(14) + '">';
+      if (pick === 'Not now') return '<label class="f">Retouch after</label><input type="date" id="crDate" value="' + plusDays(90) + '">';
+      if (pick === 'Booking offer') return '<label class="f">Offered date <span class="note">(optional)</span></label><input type="date" id="crDate">';
+      return '';
+    };
+    const draw = () => {
+      const t = x.reply ? esc(x.reply.text || '(empty reply)') : '';
+      $('crSheet').innerHTML = '<h3>' + esc(x.name) + '</h3><div class="note">' + esc(x.person ? x.person + ' · ' : '') + esc(x.email) + (x.city ? ' · ' + esc([x.city, x.state].filter(Boolean).join(', ')) : '') + ' · ' + esc(campName(x.cid)) + '</div>' +
+        (x.outcome ? '<p class="note" style="margin-top:6px">Current outcome: <b style="color:var(--text)">' + esc(x.outcome) + '</b></p>' : '') +
+        '<label class="f">Their reply' + (x.reply ? ' · ' + esc(x.reply.date) : '') + '</label>' +
+        (x.reply ? '<div class="card" style="white-space:pre-wrap;max-height:260px;overflow:auto;font-size:14px;line-height:1.45">' + t + '</div>'
+          : '<p class="note">' + (x.replyError ? 'Couldn’t open the email: ' + esc(x.replyError) : 'No reply text found in the thread.') + '</p>') +
+        (x.thread ? '<div style="margin:2px 0 6px"><a class="btn ghost small" style="text-decoration:none;display:inline-block" href="' + esc(mailLink) + '" target="_blank" rel="noopener">Open full thread in Gmail</a></div>' : '') +
+        '<label class="f">What happens next?</label><div class="row" style="flex-wrap:wrap;gap:6px">' + (x.outcomes || []).map((o) => '<button class="btn small' + (pick === o ? '' : ' ghost') + '" data-crpick="' + esc(o) + '">' + esc(o) + '</button>').join('') + '</div>' +
+        (pick ? '<p class="note">' + esc(CR_HELP[pick] || '') + '</p>' : '') + '<div id="crExtra">' + extra() + '</div>' +
+        (pick ? '<label class="f">Note <span class="note">(optional)</span></label><input type="text" id="crNote" maxlength="300">' : '') +
+        (x.outcome && pick && pick !== x.outcome ? '<p class="note" style="color:#d9a43b">Changing the outcome doesn’t undo a task or pipeline row that was already made.</p>' : '') +
+        '<div class="err" id="crErr"></div>' +
+        '<div class="row" style="flex-wrap:wrap;margin-top:8px">' + (pick ? '<button class="btn" id="crSave">' + (x.outcome ? 'Save outcome' : 'Save & move to archive') + '</button>' : '') +
+        (x.status === 'Replied' ? '<button class="btn ghost" id="crOpt">Mark opt-out</button>' : '') + '<button class="btn ghost" id="crClose">Close</button></div>';
+      $('crClose').onclick = closeSheet;
+      if ($('crOpt')) $('crOpt').onclick = () => campOptSheet(x.id);
+      $('crSheet').querySelectorAll('[data-crpick]').forEach((b) => { b.onclick = () => { pick = b.dataset.crpick; draw(); }; });
+      $('crSheet').querySelectorAll('[data-crlink]').forEach((b) => { b.onclick = () => { $('crSheet').querySelectorAll('[data-crlink]').forEach((c) => c.classList.toggle('on', c === b)); $('crLink').value = b.dataset.crlink; }; });
+      if ($('crSave')) $('crSave').onclick = async () => {
+        const p = { outcome: pick, note: $('crNote') ? $('crNote').value.trim() : '' };
+        if ($('crLink')) p.link = $('crLink').value.trim();
+        if ($('crDate')) p.date = $('crDate').value;
+        if (pick === 'Submission form' && !/^https?:\/\/\S+$/.test(p.link || '')) { $('crErr').textContent = 'Paste the submission form link (starting with https://).'; return; }
+        const b = $('crSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Saving…';
+        try {
+          const r = await call('campRespSet', [x.id, p]);
+          closeSheet();
+          toast(pick === 'Submission form' ? (r.existing ? 'Outcome saved · band task already existed' : 'Band task made with the form link') : pick === 'Booking offer' ? (r.lead ? 'Added to the booking pipeline' : 'Outcome saved (pipeline row not added)') : 'Outcome saved');
+          await campReload();
+        } catch (er) { if (handleAuthError(er)) return; $('crErr').textContent = er.message; b.disabled = false; b.textContent = 'Save outcome'; }
+      };
+    };
+    draw();
   }
   // Bounces and opt-outs (Nov 28). Bounced: the hourly check sets the contact Inactive in TD - Contacts and logs it
   // on the Audit tab; Reactivate undoes a temporary bounce. Opted out: Verify shows their reply and every place the
@@ -4412,6 +4495,7 @@
     const s2 = e.target.closest('[data-cpsel]'); if (s2) { campSelId = s2.dataset.cpsel; campRender(); return; }
     const v = e.target.closest('[data-cpview]'); if (v) { campView = v.dataset.cpview; campRender(); return; }
     const b = e.target.closest('[data-cp]'); if (b) { e.stopPropagation(); campAction(b); return; }
+    const rr = e.target.closest('[data-cpresp]'); if (rr) { campRespOpen(rr.dataset.cpresp); return; }
     const r = e.target.closest('[data-cprow]'); if (r) campOpen(r.dataset.cprow);
   }, true);
   $('sheet').addEventListener('click', (e) => {
@@ -5901,21 +5985,169 @@
   // ---------- wire up ----------
   $('loginBtn').onclick = doLogin;
   $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : tab === 'av' ? loadAV() : loadHome());
+  $('refreshBtn').onclick = () => (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : tab === 'av' ? loadAV() : tab === 'tc' ? loadTC() : loadHome());
   $('refreshBtn').addEventListener('click', () => closeDrawer());
   $('menuBtn').onclick = () => { closeDrawer(); if (confirm('Sign out on this phone?')) signOut(); };
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => goTab(b.dataset.tab); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : tab === 'av' ? loadAV() : loadHome()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) (tab === 'tasks' ? loadTasks() : tab === 'gigs' ? loadGigs() : tab === 'mail' ? loadMail() : tab === 'cal' ? loadCal() : tab === 'shows' ? (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours(true) : loadShows()) : tab === 'band' ? loadBand() : tab === 'av' ? loadAV() : tab === 'tc' ? loadTC() : loadHome()); });
+
+  // ================= TIME CLOCK (LLC side, Garrett only) — Dec 10 2026 =================
+  // Server: TimeClock.gs. tcState -> {open, recent, clients}; tcClockIn/tcBreak/tcClockOut({..., loc:{lat,lng,acc}});
+  // tcList({from,to,client}) -> {entries, totals}; tcSave(entry) (edit or missed entry); tcDelete(id); tcExport({from,to,client}) -> {csv,pdf}.
+  // Location is a GPS reading taken at each clock event (browser geolocation; nothing runs in the background).
+  const TC = { st: null, tick: null, rep: null, from: '', to: '', client: '' };
+  const tcHM = (iso) => iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
+  const tcDay = (iso) => iso ? new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '';
+  const tcMap = (l) => l ? 'https://maps.google.com/?q=' + l.lat + ',' + l.lng : '';
+  const tcPin = (l, lab) => l ? '<a href="' + tcMap(l) + '" target="_blank" rel="noopener" style="color:var(--accent,#6f9fd8)">' + lab + ' 📍±' + (l.acc || '?') + 'm</a>' : '<span>' + lab + ' · no location</span>';
+  const tcDur = (mins) => { mins = Math.max(0, Math.round(mins)); return Math.floor(mins / 60) + 'h ' + String(mins % 60).padStart(2, '0') + 'm'; };
+  const tcLocal = (iso) => { if (!iso) return ''; const d = new Date(iso); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+  function tcGPS() {
+    return new Promise((res) => {
+      if (!navigator.geolocation) return res({ loc: null, err: 'This browser has no location access.' });
+      navigator.geolocation.getCurrentPosition(
+        (p) => res({ loc: { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) } }),
+        (e) => res({ loc: null, err: e.code === 1 ? 'Location is blocked for this app. Allow it in your browser settings to record where you clocked in.' : 'Couldn’t get a location fix (' + (e.message || 'timeout') + ').' }),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+    });
+  }
+  async function loadTC() {
+    $('tcErr').textContent = '';
+    if (!TC.st) $('tcBody').innerHTML = '<div class="card"><div class="empty">Loading…</div></div>';
+    try { TC.st = await call('tcState'); renderTC(); }
+    catch (e) { if (handleAuthError(e)) return; $('tcErr').textContent = e.message; }
+  }
+  function renderTC() {
+    const st = TC.st; clearInterval(TC.tick);
+    const o = st.open;
+    let h = '';
+    if (o) {
+      const brk = o.status === 'On break';
+      h += '<div class="card" style="border-top:3px solid ' + (brk ? '#d9a43b' : '#2e9d5b') + '"><h2><span>' + (brk ? 'On break' : 'On the clock') + '</span><span id="tcRun">—</span></h2>' +
+        '<div style="font-size:18px;font-weight:600">' + esc(o.client) + '</div>' + (o.job ? '<div class="note">' + esc(o.job) + '</div>' : '') +
+        '<div class="m" style="margin-top:6px"><span>In ' + tcHM(o.in) + '</span>' + tcPin(o.inLoc, 'clock-in') + (o.rate ? '<span>' + money(o.rate) + '/hr</span>' : '') + '</div>' +
+        '<label class="f">Note for clock-out <span class="note">(optional)</span></label><input type="text" id="tcOutNote" maxlength="300">' +
+        '<div class="err" id="tcActErr"></div>' +
+        '<div class="row" style="margin-top:10px"><button class="btn ghost" id="tcBreak">' + (brk ? 'End break' : 'Start break') + '</button><button class="btn" id="tcOut">Clock out</button></div>' +
+        '<p class="note" id="tcGeo">Your location is recorded each time you tap.</p></div>';
+    } else {
+      const last = st.clients[0] || {};
+      h += '<div class="card"><h2><span>Clock in</span><span>' + new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + '</span></h2>' +
+        '<label class="f">Client</label><input type="text" id="tcClient" list="tcClients" value="' + esc(last.name || '') + '" autocomplete="off">' +
+        '<datalist id="tcClients">' + st.clients.map((c) => '<option value="' + esc(c.name) + '">').join('') + '</datalist>' +
+        '<label class="f">Job / site</label><input type="text" id="tcJob" value="' + esc(last.job || '') + '">' +
+        '<div class="row"><div style="flex:1"><label class="f">Rate $/hr <span class="note">(optional)</span></label><input type="text" inputmode="decimal" id="tcRate" value="' + (last.rate ? esc(last.rate) : '') + '"></div></div>' +
+        '<label class="f">Note <span class="note">(optional)</span></label><input type="text" id="tcNote" maxlength="300">' +
+        '<div class="err" id="tcActErr"></div><button class="btn" id="tcIn" style="margin-top:10px;width:100%">Clock in</button>' +
+        '<p class="note" id="tcGeo">Records your GPS location when you clock in, take a break and clock out. Nothing is tracked in between.</p></div>';
+    }
+    // recent
+    h += '<div class="card"><h2><span>Recent</span><span>' + st.recent.length + '</span></h2>' +
+      (st.recent.length ? st.recent.map((e) => '<div class="task" data-tce="' + esc(e.id) + '" style="display:block;cursor:pointer"><div class="row"><b style="flex:1">' + esc(e.client) + '</b><span>' + e.hours.toFixed(2) + ' h</span></div>' +
+        '<div class="m"><span>' + tcDay(e.in) + ' · ' + tcHM(e.in) + '–' + tcHM(e.out) + (e.breakMin ? ' · ' + e.breakMin + 'm break' : '') + '</span>' + (e.job ? '<span>' + esc(e.job) + '</span>' : '') + (e.amount ? '<span>' + money(e.amount) + '</span>' : '') + '</div>' +
+        '<div class="m">' + tcPin(e.inLoc, 'in') + tcPin(e.outLoc, 'out') + (e.events && e.events.some((x) => x.t === 'edit' || x.t === 'manual') ? '<span>edited by hand</span>' : '') + '</div></div>').join('')
+        : '<div class="empty">No finished shifts yet.</div>') +
+      '<button class="btn ghost small" id="tcAdd" style="margin-top:8px">+ Add a missed shift</button></div>';
+    // report
+    if (!TC.from) { const d = new Date(); const day = (d.getDay() + 6) % 7; TC.to = ymd(d); TC.from = ymd(new Date(d.getTime() - (day + 7) * 864e5)); }
+    h += '<div class="card"><h2><span>Reports</span></h2><div class="row"><div style="flex:1"><label class="f">From</label><input type="date" id="tcFrom" value="' + TC.from + '"></div><div style="flex:1"><label class="f">To</label><input type="date" id="tcTo" value="' + TC.to + '"></div></div>' +
+      '<label class="f">Client</label><select id="tcRepClient"><option value="">All clients</option>' + st.clients.map((c) => '<option' + (TC.client === c.name ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select>' +
+      '<div class="row" style="margin-top:10px"><button class="btn ghost" id="tcShow">Show</button><button class="btn" id="tcExport">Export CSV + PDF</button></div><div class="err" id="tcRepErr"></div><div id="tcRep"></div></div>';
+    $('tcBody').innerHTML = h;
+    // wire
+    if (o) {
+      const run = () => { const el = $('tcRun'); if (!el) return clearInterval(TC.tick); let m = (Date.now() - new Date(o.in)) / 60000;
+        let b = 0, s = null; (o.events || []).forEach((x) => { if (x.t === 'break') s = new Date(x.at); if (x.t === 'resume' && s) { b += (new Date(x.at) - s) / 60000; s = null; } });
+        if (s) b += (Date.now() - s) / 60000; el.textContent = tcDur(m - b); };
+      run(); TC.tick = setInterval(run, 30000);
+      $('tcBreak').onclick = () => tcAct('tcBreak', {}, $('tcBreak'));
+      $('tcOut').onclick = () => tcAct('tcClockOut', { note: $('tcOutNote').value.trim() }, $('tcOut'));
+    } else {
+      $('tcClient').oninput = () => { const c = st.clients.find((x) => x.name.toLowerCase() === $('tcClient').value.trim().toLowerCase()); if (c) { if (c.rate) $('tcRate').value = c.rate; if (c.job && !$('tcJob').value) $('tcJob').value = c.job; } };
+      $('tcIn').onclick = () => {
+        if (!$('tcClient').value.trim()) { $('tcActErr').textContent = 'Who is this work for? Add the client.'; return; }
+        tcAct('tcClockIn', { client: $('tcClient').value.trim(), job: $('tcJob').value.trim(), rate: $('tcRate').value.trim(), note: $('tcNote').value.trim() }, $('tcIn'));
+      };
+    }
+    $('tcAdd').onclick = () => tcEdit(null);
+    $('tcBody').querySelectorAll('[data-tce]').forEach((r) => { r.onclick = (ev) => { if (ev.target.closest('a')) return; tcEdit(st.recent.find((x) => x.id === r.dataset.tce)); }; });
+    const repArgs = () => { TC.from = $('tcFrom').value; TC.to = $('tcTo').value; TC.client = $('tcRepClient').value; return { from: TC.from, to: TC.to, client: TC.client }; };
+    $('tcShow').onclick = async () => {
+      const b = $('tcShow'); b.disabled = true; b.innerHTML = '<span class="spin"></span>'; $('tcRepErr').textContent = '';
+      try {
+        const r = await call('tcList', [repArgs()]);
+        $('tcRep').innerHTML = '<div class="m" style="margin-top:8px"><b style="color:var(--text)">' + r.totals.hours.toFixed(2) + ' h</b>' + (r.totals.amount ? '<b style="color:var(--text)">' + money(r.totals.amount) + '</b>' : '') + '<span>' + r.entries.length + ' shifts</span></div>' +
+          (r.totals.byClient.length > 1 ? '<div class="m">' + r.totals.byClient.map((c) => '<span>' + esc(c.client) + ': ' + c.hours.toFixed(2) + ' h</span>').join('') + '</div>' : '') +
+          r.entries.map((e) => '<div class="m"><span>' + tcDay(e.in) + '</span><span>' + esc(e.client) + '</span><span>' + tcHM(e.in) + '–' + tcHM(e.out) + '</span><span>' + e.hours.toFixed(2) + ' h</span></div>').join('');
+      } catch (e) { if (handleAuthError(e)) return; $('tcRepErr').textContent = e.message; }
+      b.disabled = false; b.textContent = 'Show';
+    };
+    $('tcExport').onclick = async () => {
+      const b = $('tcExport'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Making files…'; $('tcRepErr').textContent = '';
+      try {
+        const r = await call('tcExport', [repArgs()]);
+        $('tcRep').innerHTML = '<p class="note" style="margin-top:8px">Saved to Drive → Stage Garrett Timesheets: ' + esc(r.name) + ' · ' + Number(r.hours).toFixed(2) + ' h' + (r.amount ? ' · ' + money(r.amount) : '') + '</p>' +
+          '<div class="row"><a class="btn ghost small" style="text-decoration:none" href="' + esc(r.pdf) + '" target="_blank" rel="noopener">Open PDF</a><a class="btn ghost small" style="text-decoration:none" href="' + esc(r.csv) + '" target="_blank" rel="noopener">Open CSV</a></div>';
+      } catch (e) { if (handleAuthError(e)) return; $('tcRepErr').textContent = e.message; }
+      b.disabled = false; b.textContent = 'Export CSV + PDF';
+    };
+  }
+  async function tcAct(fn, p, btn) {
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Getting location…'; $('tcActErr').textContent = '';
+    const g = await tcGPS();
+    p.loc = g.loc;
+    if (g.err) $('tcGeo').innerHTML = '<span style="color:#d9a43b">' + esc(g.err) + ' Saved without a location.</span>';
+    btn.innerHTML = '<span class="spin"></span> Saving…';
+    try {
+      await call(fn, [p]);
+      toast(fn === 'tcClockIn' ? 'Clocked in' + (g.loc ? '' : ' (no location)') : fn === 'tcClockOut' ? 'Clocked out' : 'Break updated');
+      TC.st = await call('tcState'); renderTC();
+    } catch (e) { if (handleAuthError(e)) return; if ($('tcActErr')) $('tcActErr').textContent = e.message; btn.disabled = false; btn.textContent = 'Try again'; }
+  }
+  function tcEdit(e) {
+    const isNew = !e;
+    openSheet('<h3>' + (isNew ? 'Add a missed shift' : 'Edit shift') + '</h3>' +
+      (isNew ? '<p class="note">For a shift you forgot to clock. It’s marked as entered by hand and has no location.</p>' : '<p class="note">Changes are marked as edited by hand. GPS readings stay as recorded.</p>') +
+      '<label class="f">Client</label><input type="text" id="teClient" list="tcClients2" value="' + esc(e ? e.client : '') + '"><datalist id="tcClients2">' + TC.st.clients.map((c) => '<option value="' + esc(c.name) + '">').join('') + '</datalist>' +
+      '<label class="f">Job / site</label><input type="text" id="teJob" value="' + esc(e ? e.job : '') + '">' +
+      '<label class="f">Clock in</label><input type="datetime-local" id="teIn" value="' + (e ? tcLocal(e.in) : '') + '">' +
+      '<label class="f">Clock out</label><input type="datetime-local" id="teOut" value="' + (e ? tcLocal(e.out) : '') + '">' +
+      '<div class="row"><div style="flex:1"><label class="f">Break (minutes)</label><input type="text" inputmode="numeric" id="teBreak" value="' + (e ? e.breakMin : 0) + '"></div>' +
+      '<div style="flex:1"><label class="f">Rate $/hr</label><input type="text" inputmode="decimal" id="teRate" value="' + (e && e.rate ? e.rate : '') + '"></div></div>' +
+      '<label class="f">Notes</label><textarea id="teNotes">' + esc(e ? e.notes : '') + '</textarea>' +
+      (e ? '<div class="m" style="margin-top:6px">' + tcPin(e.inLoc, 'clock-in') + tcPin(e.outLoc, 'clock-out') + '</div>' : '') +
+      '<div class="err" id="teErr"></div><div class="row" style="margin-top:10px"><button class="btn ghost" id="teX">Cancel</button><button class="btn" id="teSave">Save</button></div>' +
+      (e ? '<button class="btn ghost" id="teDel" style="margin-top:8px;color:#d9483b">Delete shift</button>' : ''));
+    $('teX').onclick = closeSheet;
+    $('teSave').onclick = async () => {
+      const b = $('teSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try {
+        await call('tcSave', [{ id: e ? e.id : '', client: $('teClient').value.trim(), job: $('teJob').value.trim(), in: $('teIn').value, out: $('teOut').value, breakMin: $('teBreak').value.trim(), rate: $('teRate').value.trim(), notes: $('teNotes').value.trim() }]);
+        closeSheet(); toast(isNew ? 'Shift added' : 'Shift saved'); loadTC();
+      } catch (er) { if (handleAuthError(er)) return; $('teErr').textContent = er.message; b.disabled = false; b.textContent = 'Save'; }
+    };
+    if ($('teDel')) $('teDel').onclick = async () => {
+      const b = $('teDel');
+      if (!b.dataset.arm) { b.dataset.arm = '1'; b.textContent = 'Tap again to delete'; setTimeout(() => { if (b.isConnected) { delete b.dataset.arm; b.textContent = 'Delete shift'; } }, 4000); return; }
+      try { await call('tcDelete', [e.id]); closeSheet(); toast('Shift deleted'); loadTC(); } catch (er) { if (handleAuthError(er)) return; $('teErr').textContent = er.message; }
+    };
+  }
 
   // ================= CONSOLE CHROME (restyle v24): sides, rack menu, status bar, motion =================
   const SIDE_KEY = 'sg_app_side';
+  // Dropdown of what this app manages. kind 'llc' = the business side, 'band' = a band's pages.
+  // To add a band later: add {id, label, kind:'band'} here; band screens currently serve Twisted Dragon ('td').
+  const ORGS = [
+    { id: 'sg', label: 'Stage Garrett LLC', kind: 'llc', group: 'Business' },
+    { id: 'td', label: 'Twisted Dragon', kind: 'band', group: 'Bands' }
+  ];
   const HCACHE_TD = 'sg_app_cache_td_v1';
   const MENU = {
-    sg: [['home', 'Home', '⌂'], ['gigs', 'Money', '$'], ['mail', 'SG Mail', '✉'], ['tasks', 'LLC Tasks', '✓'], ['av', 'SG AV', '◈']],
+    sg: [['home', 'Home', '⌂'], ['gigs', 'Money', '$'], ['tc', 'Time Clock', '◷'], ['mail', 'SG Mail', '✉'], ['tasks', 'LLC Tasks', '✓'], ['av', 'SG AV', '◈']],
     td: [['home', 'Home', '⌂'], ['shows', 'Shows', '♪'], ['band', 'Band', '♫'], ['cal', 'Calendar', '▦'], ['mail', 'Band Mail', '✉'], ['tasks', 'Band Tasks', '✓']]
   };
   const DOTS = { shows: 'showDot', gigs: 'gigDot', mail: 'mailDot', cal: 'calDot', tasks: 'taskDot' };
-  const SG_ONLY = ['gigs', 'av'], TD_ONLY = ['shows', 'band', 'cal'];
+  const SG_ONLY = ['gigs', 'av', 'tc'], TD_ONLY = ['shows', 'band', 'cal'];
   const RM = window.matchMedia('(prefers-reduced-motion: reduce)');
   let side = store.get(SIDE_KEY) === 'td' ? 'td' : 'sg';
   const curSide = () => (isAdmin() ? side : 'td');
@@ -5929,7 +6161,10 @@
     $('rbSub').textContent = s === 'td' ? 'Band · ' + (isAdmin() ? 'Admin' : 'Member') : 'LLC · Admin';
     document.querySelector('.rack-id').textContent = s === 'td' ? 'TD-01' : 'SG-01';
     const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = s === 'td' ? '#0b090b' : '#0d0f12';
-    $('sideSwitch').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.side === s));
+    const sel = $('sideSelect');
+    if (!sel.options.length) { const groups = [...new Set(ORGS.map((o) => o.group))];
+      sel.innerHTML = groups.map((g) => '<optgroup label="' + esc(g) + '">' + ORGS.filter((o) => o.group === g).map((o) => '<option value="' + esc(o.id) + '">' + esc(o.label) + '</option>').join('') + '</optgroup>').join(''); }
+    sel.value = s; sel.parentNode.dataset.side = s;
     if (session) {
       $('greet').textContent = 'Hi ' + (session.name || '');
       $('roleLine').textContent = isAdmin() ? (s === 'td' ? 'Twisted Dragon · Admin' : 'Stage Garrett LLC · Admin') : 'Twisted Dragon · Band member';
@@ -5991,7 +6226,7 @@
   $('scrim').onclick = closeDrawer;
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
   $('drawerNav').addEventListener('click', (e) => { const k = e.target.closest('[data-tab]'); if (!k) return; closeDrawer(); if (k.dataset.tab === 'av') goTab('av'); else goTab(k.dataset.tab); });
-  $('sideSwitch').addEventListener('click', (e) => { const b = e.target.closest('[data-side]'); if (!b) return; closeDrawer(); setSide(b.dataset.side); });
+  $('sideSelect').addEventListener('change', (e) => { const v = e.target.value; if (!ORGS.some((o) => o.id === v)) return; closeDrawer(); setSide(v); });
   (() => { let x0 = null; const d = $('drawer');
     d.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
     d.addEventListener('touchmove', (e) => { if (x0 !== null && x0 - e.touches[0].clientX > 60) { x0 = null; closeDrawer(); } }, { passive: true });
