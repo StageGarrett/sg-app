@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Your setup checklist — Stage Garrett LLC</title>
+<style>
+  :root{--ink:#14161a;--muted:#5c6470;--line:#d9dde3;--red:#c0392b;--green:#2e8b57;--bg:#eef0f3}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:#15171b;color:#fff;padding:14px 18px;display:flex;align-items:center;gap:10px}
+  header b{font-size:15px;letter-spacing:1.5px;text-transform:uppercase}
+  header span{color:#aab1bb;font-size:13px}
+  main{max-width:760px;margin:0 auto;padding:16px 16px 60px}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:6px;padding:18px 20px;margin-top:16px}
+  h1{font-size:22px;margin:4px 0 4px}
+  h2{font-size:19px;margin:0 0 4px}
+  .muted{color:var(--muted);font-size:14px}
+  .bar{height:10px;background:#dfe3e8;border-radius:99px;overflow:hidden;margin:10px 0 4px}
+  .bar i{display:block;height:100%;background:var(--red);border-radius:99px;transition:width .3s}
+  .steps{list-style:none;margin:12px 0 0;padding:0}
+  .steps li{display:flex;align-items:center;gap:10px;padding:10px 4px;border-top:1px solid #eef0f3;cursor:pointer}
+  .steps li:first-child{border-top:0}
+  .steps li.lock{cursor:default;color:#9aa3ad}
+  .steps li.on b{color:var(--red)}
+  .tick{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#fff}
+  .tick.ok{background:var(--green);border-color:var(--green)}
+  .tick.now{border-color:var(--red);color:var(--red)}
+  label.l{display:block;font-size:14px;color:var(--ink);font-weight:600;margin:16px 0 5px}
+  label.l em{font-style:normal;color:var(--red)}
+  input[type=text],input[type=number],input[type=date],input[type=url],textarea,select{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--ink)}
+  textarea{min-height:96px;resize:vertical}
+  .opts{display:flex;flex-wrap:wrap;gap:8px}
+  .opt{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:6px 12px;font-size:15px;cursor:pointer;background:#fff}
+  .opt input{margin:0}
+  .check{display:flex;gap:10px;align-items:flex-start;background:#f7f8fa;border:1px solid var(--line);border-radius:5px;padding:12px;font-size:15px}
+  .check input{margin-top:3px;width:20px;height:20px;flex:none}
+  .files{margin:6px 0 0;padding:0;list-style:none}
+  .files li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #eef0f3;font-size:15px}
+  .files button{font-size:13px;padding:4px 10px}
+  .row{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
+  button{font:inherit;font-size:16px;padding:12px 18px;border-radius:5px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink)}
+  button.go{background:var(--red);border-color:var(--red);color:#fff;font-weight:600;flex:1}
+  button:disabled{opacity:.55}
+  .err{color:var(--red);font-size:14px;margin-top:10px;min-height:1em}
+  .saved{color:var(--green);font-size:14px;margin-top:10px}
+  .note{background:#fff8e6;border:1px solid #f0d58c;border-radius:5px;padding:12px;font-size:15px;margin-top:12px}
+  .sum dt{font-weight:600;font-size:14px;margin-top:10px}
+  .sum dd{margin:2px 0 0;white-space:pre-wrap;font-size:15px;color:#333}
+  .center{text-align:center;padding:40px 10px}
+  .big{font-size:22px;margin:0 0 6px}
+</style>
+</head>
+<body>
+<header><b>Stage Garrett LLC</b><span id="hdr">Setup checklist</span></header>
+<main id="main"><div class="panel center muted">Loading your checklist…</div></main>
+<script>
+(function () {
+  var API = 'https://script.google.com/macros/s/AKfycbz_rWGa0R3Eul_ptO5FgFHnvr4_Lht91djVIfWmeszDH9ksBRtOHuQxj_hV2UzGQisJ/exec';
+  var MAX = 10 * 1024 * 1024;
+  var main = document.getElementById('main');
+  var token = new URLSearchParams(location.search).get('t') || '';
+  try { if (token) sessionStorage.setItem('sg_onb_t', token); else token = sessionStorage.getItem('sg_onb_t') || ''; } catch (e) {}
+  // Keep the private code out of the address bar and history once read.
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  var D = null, cur = '';
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function post(body) {
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (o) { if (!o || !o.ok) throw new Error((o && o.error) || 'Something went wrong. Please try again.'); return o.data; });
+  }
+  function fail(msg) { main.innerHTML = '<div class="panel center"><p class="big">We couldn’t open your checklist</p><p>' + esc(msg) + '</p><p class="muted">Questions? Email garrett@stagegarrett.com</p></div>'; }
+  if (!token) { fail('This link is missing its code. Please use the link from your email.'); return; }
+
+  post({ onboard: 'view', t: token }).then(function (d) { D = d; cur = d.submitted ? 'review' : d.current; render(); }).catch(function (e) { fail(e.message); });
+
+  function step(id) { return D.steps.filter(function (s) { return s.id === id; })[0]; }
+  function idx(id) { for (var i = 0; i < D.steps.length; i++) if (D.steps[i].id === id) return i; return -1; }
+
+  function render() {
+    document.getElementById('hdr').textContent = D.band + ' · setup checklist';
+    if (D.status === 'Active') { main.innerHTML = '<div class="panel center"><p class="big">You’re all set</p><p>Your setup is complete. For changes, email garrett@stagegarrett.com.</p></div>'; return; }
+    var pct = Math.round(100 * D.done / Math.max(1, D.total));
+    var h = '<div class="panel"><h1>' + esc(D.band) + '</h1>' +
+      '<div class="muted">' + D.done + ' of ' + D.total + ' steps done' + (D.submitted ? ' · submitted, Garrett is reviewing it' : '') + '</div>' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+      '<ul class="steps">' + D.steps.map(function (s, i) {
+        var lock = s.locked && !s.done;
+        return '<li data-s="' + esc(s.id) + '" class="' + (lock ? 'lock' : '') + (s.id === cur ? ' on' : '') + '"><span class="tick ' + (s.done ? 'ok' : s.id === cur ? 'now' : '') + '">' + (s.done ? '✓' : (i + 1)) + '</span><b>' + esc(s.title) + '</b>' + (lock ? '<span class="muted" style="margin-left:auto">after step 1</span>' : '') + '</li>';
+      }).join('') + '</ul></div>';
+    h += '<div class="panel" id="stepPanel">' + stepHtml(step(cur)) + '</div>';
+    main.innerHTML = h;
+    main.querySelectorAll('.steps li').forEach(function (li) {
+      li.onclick = function () { var s = step(li.dataset.s); if (s.locked && !s.done) return; collect(false).then(function () { cur = s.id; render(); window.scrollTo(0, document.getElementById('stepPanel').offsetTop - 10); }); };
+    });
+    wire(step(cur));
+  }
+
+  function fieldHtml(f) {
+    var lab = '<label class="l" for="f_' + f.k + '">' + esc(f.l) + (f.req ? ' <em>*</em>' : '') + '</label>';
+    var v = f.v || '';
+    if (f.t === 'check') return '<div style="margin-top:16px"><label class="check"><input type="checkbox" id="f_' + f.k + '"' + (v === 'yes' ? ' checked' : '') + '><span>' + esc(f.l) + (f.req ? ' <em style="color:var(--red);font-style:normal">*</em>' : '') + '</span></label></div>';
+    if (f.t === 'long') return lab + '<textarea id="f_' + f.k + '">' + esc(v) + '</textarea>';
+    if (f.t === 'select') return lab + '<select id="f_' + f.k + '"><option value="">Choose…</option>' + f.o.map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
+    if (f.t === 'multi') { var on = v ? v.split(/\s*;\s*/) : []; return lab + '<div class="opts" id="f_' + f.k + '">' + f.o.map(function (o) { return '<label class="opt"><input type="checkbox" value="' + esc(o) + '"' + (on.indexOf(o) > -1 ? ' checked' : '') + '>' + esc(o) + '</label>'; }).join('') + '</div>'; }
+    if (f.t === 'files') return lab + '<ul class="files" id="fl_' + f.k + '">' + (f.files || []).map(function (x) { return '<li><span>' + esc(x.name) + '</span><button type="button" data-del="' + esc(x.id) + '" data-f="' + f.k + '">Remove</button></li>'; }).join('') + '</ul>' +
+      '<input type="file" id="f_' + f.k + '" multiple><div class="muted">Up to 10 MB each. For bigger files, email them to garrett@stagegarrett.com.</div>';
+    var type = f.t === 'number' ? 'number' : f.t === 'date' ? 'date' : f.t === 'link' ? 'url' : 'text';
+    return lab + '<input type="' + type + '" id="f_' + f.k + '" value="' + esc(v) + '"' + (f.t === 'link' ? ' placeholder="https://"' : '') + '>';
+  }
+
+  function stepHtml(s) {
+    var i = idx(s.id), h = '<div class="muted">Step ' + (i + 1) + ' of ' + D.steps.length + '</div><h2>' + esc(s.title) + '</h2><p class="muted">' + esc(s.intro) + '</p>';
+    if (s.id === 'welcome') {
+      h += '<div class="note"><b>Services:</b> ' + esc(D.services.join(', ') || 'to be confirmed with Garrett') + '<br><b>Management agreement:</b> ' + esc(D.agreement.label) +
+        (D.agreement.state === 'signed' ? ' ✓' : D.agreement.state === 'sent' ? '. Check your email for the signing link from Stage Garrett LLC.' : '. Garrett will email it to you to sign.') + '</div>';
+    }
+    if (s.id === 'review') return h + reviewHtml();
+    h += s.fields.map(fieldHtml).join('');
+    var last = i === D.steps.length - 1;
+    h += '<div class="err" id="err"></div><div class="saved" id="saved"></div><div class="row">' +
+      (i > 0 ? '<button type="button" id="back">Back</button>' : '') +
+      '<button type="button" class="go" id="next">' + (last ? 'Save' : 'Save and continue') + '</button></div>';
+    return h;
+  }
+
+  function reviewHtml() {
+    var missing = D.steps.filter(function (s) { return s.id !== 'review' && !s.done; });
+    var h = '<dl class="sum">';
+    D.steps.forEach(function (s) {
+      if (s.id === 'review') return;
+      h += '<dt>' + esc(s.title) + (s.done ? ' ✓' : ' — not finished') + '</dt>';
+      s.fields.forEach(function (f) {
+        if (f.t === 'check') return;
+        var v = f.t === 'files' ? (f.files || []).map(function (x) { return x.name; }).join(', ') : f.v;
+        if (v) h += '<dd><span class="muted">' + esc(f.l) + ':</span> ' + esc(v) + '</dd>';
+      });
+    });
+    h += '</dl>';
+    if (D.submitted) return h + '<div class="note">Submitted. Garrett will review it and get in touch. You can still change answers: open a step, edit it, and save.</div>';
+    if (missing.length) return h + '<div class="note">Finish these steps first: ' + esc(missing.map(function (s) { return s.title; }).join(', ')) + '.</div>';
+    return h + '<div class="err" id="err"></div><div class="row"><button type="button" class="go" id="submit">Submit to Garrett</button></div>';
+  }
+
+  function values(s) {
+    var out = {};
+    s.fields.forEach(function (f) {
+      var el = document.getElementById('f_' + f.k); if (!el || f.t === 'files') return;
+      if (f.t === 'check') out[f.k] = el.checked ? 'yes' : '';
+      else if (f.t === 'multi') out[f.k] = [].map.call(el.querySelectorAll('input:checked'), function (x) { return x.value; }).join('; ');
+      else out[f.k] = el.value;
+    });
+    return out;
+  }
+  function changed(s, vals) { return s.fields.some(function (f) { return f.t !== 'files' && Object.prototype.hasOwnProperty.call(vals, f.k) && (vals[f.k] || '') !== (f.v || ''); }); }
+
+  // Save the open step if anything changed. quiet=false shows errors in the step.
+  function collect(loud) {
+    var s = step(cur); if (!s || s.id === 'review' || (s.locked && !s.done && s.id !== 'welcome')) return Promise.resolve();
+    var vals = values(s); if (!changed(s, vals)) return Promise.resolve();
+    return post({ onboard: 'save', t: token, step: s.id, values: vals }).then(function (d) { D = d; })
+      .catch(function (e) { if (loud) throw e; });
+  }
+
+  function wire(s) {
+    var err = document.getElementById('err'), ok = document.getElementById('saved');
+    var back = document.getElementById('back'), next = document.getElementById('next'), sub = document.getElementById('submit');
+    if (back) back.onclick = function () { collect(false).then(function () { cur = D.steps[idx(cur) - 1].id; render(); window.scrollTo(0, 0); }); };
+    if (next) next.onclick = function () {
+      err.textContent = ''; next.disabled = true; next.textContent = 'Saving…';
+      collect(true).then(function () {
+        var me = step(cur), i = idx(cur);
+        var miss = me.fields.filter(function (f) { return f.req && !(f.t === 'files' ? (f.files || []).length : f.t === 'check' ? f.v === 'yes' : String(f.v || '').trim()); });
+        if (miss.length) { render(); document.getElementById('err').textContent = 'Saved. Still needed: ' + miss.map(function (f) { return f.l; }).join(' · '); return; }
+        var nx = D.steps[i + 1];
+        if (nx && !(nx.locked && !nx.done)) { cur = nx.id; render(); window.scrollTo(0, 0); }
+        else { render(); var e2 = document.getElementById(me.id === 'welcome' && nx ? 'err' : 'saved'); if (e2) e2.textContent = me.id === 'welcome' && nx ? 'Saved. The next steps open once your agreement is signed.' : 'Saved.'; }
+      }).catch(function (e) { err.textContent = e.message; next.disabled = false; next.textContent = 'Save and continue'; });
+    };
+    if (sub) sub.onclick = function () {
+      sub.disabled = true; sub.textContent = 'Submitting…';
+      post({ onboard: 'submit', t: token }).then(function (d) { D = d; render(); window.scrollTo(0, 0); })
+        .catch(function (e) { document.getElementById('err').textContent = e.message; sub.disabled = false; sub.textContent = 'Submit to Garrett'; });
+    };
+    s.fields.filter(function (f) { return f.t === 'files'; }).forEach(function (f) {
+      var inp = document.getElementById('f_' + f.k);
+      if (inp) inp.onchange = function () { upload(s, f, [].slice.call(inp.files)); };
+    });
+    main.querySelectorAll('[data-del]').forEach(function (b) {
+      b.onclick = function () {
+        b.disabled = true;
+        collect(false).then(function () { return post({ onboard: 'delfile', t: token, step: s.id, field: b.dataset.f, id: b.dataset.del }); })
+          .then(function (d) { D = d; render(); }).catch(function (e) { err.textContent = e.message; b.disabled = false; });
+      };
+    });
+  }
+
+  function upload(s, f, list) {
+    var err = document.getElementById('err'), ok = document.getElementById('saved');
+    err.textContent = '';
+    var big = list.filter(function (x) { return x.size > MAX; });
+    if (big.length) { err.textContent = big.map(function (x) { return x.name; }).join(', ') + ' is over 10 MB. Share a link to it instead.'; list = list.filter(function (x) { return x.size <= MAX; }); }
+    if (!list.length) return;
+    var i = 0;
+    collect(false).then(function next() {
+      if (i >= list.length) { render(); var o = document.getElementById('saved'); if (o) o.textContent = 'Uploaded.'; return; }
+      var file = list[i++];
+      ok.textContent = 'Uploading ' + file.name + ' (' + i + ' of ' + list.length + ')…';
+      return readB64(file).then(function (b64) {
+        return post({ onboard: 'upload', t: token, step: s.id, field: f.k, name: file.name, mime: file.type || 'application/octet-stream', data: b64 });
+      }).then(function (d) { D = d; return next(); });
+    }).catch(function (e) { render(); var e2 = document.getElementById('err'); if (e2) e2.textContent = e.message; });
+  }
+  function readB64(file) {
+    return new Promise(function (res, rej) {
+      var r = new FileReader();
+      r.onload = function () { var s = String(r.result); res(s.slice(s.indexOf(',') + 1)); };
+      r.onerror = function () { rej(new Error('Could not read ' + file.name)); };
+      r.readAsDataURL(file);
+    });
+  }
+})();
+</script>
+</body>
+</html>
