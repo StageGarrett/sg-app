@@ -4283,8 +4283,12 @@
   const CR_HELP = {
     'Added': 'They’re in: added to their list or roster.', 'Wants files': 'They asked for the EPK, music or other files.', 'Passed': 'Not a fit.',
     'Interested': 'Positive, no date yet. Marks the contact Responsive with a follow-up date.', 'Booking offer': 'They offered a date. Adds it to the booking pipeline.',
-    'Not now': 'Not now, maybe later. Notes a retouch-after date on the contact.', 'Submission form': 'They want a form filled out. Makes a band task with the link.'
+    'Not now': 'Not now, maybe later. Notes a retouch-after date on the contact.', 'Submission form': 'They want a form filled out. Makes a band task with the link.',
+    'Interview request': 'They want an interview. Makes a band task to schedule it.', 'Review / feature': 'They’ll review or feature it. Marks the contact Responsive.',
+    'Premiere': 'They’ll premiere it. Marks the contact Responsive.', 'Playlist / airplay add': 'They’ll play it or add it to a playlist. Marks the contact Responsive.',
+    'Paid advertisement': 'They want money to feature it. Marks the contact as paid-only.'
   };
+  const CR_JOIN = ' + ', crSplit = (s) => String(s || '').split(CR_JOIN).map((t) => t.trim()).filter(Boolean);
   const plusDays = (n) => ymd(new Date(Date.now() + n * 864e5));
   async function campRespOpen(id) {
     openSheet('<div id="crSheet"><h3>Reading reply…</h3><p class="note">Opening the email thread.</p><button class="btn ghost" id="crX">Close</button></div>');
@@ -4293,18 +4297,19 @@
     try { x = await call('campRespInfo', [id]); } catch (er) { if (handleAuthError(er)) return; if ($('crSheet')) $('crSheet').innerHTML = '<h3>Couldn’t open it</h3><p class="err">' + esc(er.message) + '</p><button class="btn ghost" id="crX2">Close</button>'; if ($('crX2')) $('crX2').onclick = closeSheet; return; }
     if (!$('crSheet')) return;
     const mailLink = 'https://mail.google.com/mail/u/?authuser=garrett@twisteddragon.rocks#all/' + encodeURIComponent(x.thread || '');
-    let pick = x.outcome || '';
+    // Several outcomes per reply (Dec 11): the buttons toggle; each picked one gets its own date or link field.
+    let picks = crSplit(x.outcome); const vals = {};
+    const keep = () => { $('crSheet').querySelectorAll('[data-crdate]').forEach((i) => { vals['d:' + i.dataset.crdate] = i.value; }); if ($('crLink')) vals.link = $('crLink').value; if ($('crNote')) vals.note = $('crNote').value; };
     const links = (x.links || []).filter((u) => !/twisteddragon\.rocks|mail\.google|unsubscribe/i.test(u));
-    const extra = () => {
-      if (pick === 'Submission form') return '<label class="f">Submission form link</label>' +
-        (links.length ? '<div class="chips" style="flex-wrap:wrap">' + links.map((u, i) => '<button class="chip' + (i === 0 ? ' on' : '') + '" data-crlink="' + esc(u) + '" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(u.replace(/^https?:\/\//, '').slice(0, 60)) + '</button>').join('') + '</div><p class="note">Links found in their email. Tap one, or paste the right one below.</p>' : '<p class="note">No links found in the email. Paste the form link.</p>') +
-        '<input type="url" id="crLink" placeholder="https://…" value="' + esc(links[0] || '') + '">' +
+    const extra = () => picks.map((pk) => {
+      if (pk === 'Submission form') return '<label class="f">Submission form link</label>' +
+        (links.length ? '<div class="chips" style="flex-wrap:wrap">' + links.map((u, i) => '<button class="chip' + ((vals.link || links[0]) === u ? ' on' : '') + '" data-crlink="' + esc(u) + '" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(u.replace(/^https?:\/\//, '').slice(0, 60)) + '</button>').join('') + '</div><p class="note">Links found in their email. Tap one, or paste the right one below.</p>' : '') +
+        '<input type="url" id="crLink" placeholder="https://…" value="' + esc(vals.link != null ? vals.link : (links[0] || '')) + '">' +
         (x.taskId ? '<p class="note">A band task already exists for this reply (' + esc(x.taskId) + '); it won’t be made twice.</p>' : '<p class="note">Makes a Twisted Dragon task “Submission form: ' + esc(x.name) + '”, due in a week, with this link.</p>');
-      if (pick === 'Interested') return '<label class="f">Follow up by</label><input type="date" id="crDate" value="' + plusDays(14) + '">';
-      if (pick === 'Not now') return '<label class="f">Retouch after</label><input type="date" id="crDate" value="' + plusDays(90) + '">';
-      if (pick === 'Booking offer') return '<label class="f">Offered date <span class="note">(optional)</span></label><input type="date" id="crDate">';
-      return '';
-    };
+      const d = CR_DATED[pk]; if (!d) return '';
+      const v = vals['d:' + pk] != null ? vals['d:' + pk] : (d[1] ? plusDays(d[1]) : '');
+      return '<label class="f">' + esc(d[0]) + (d[1] ? '' : ' <span class="note">(optional)</span>') + (picks.length > 1 ? ' <span class="note">· ' + esc(pk) + '</span>' : '') + '</label><input type="date" data-crdate="' + esc(pk) + '" value="' + esc(v) + '">';
+    }).join('');
     const draw = () => {
       const t = x.reply ? esc(x.reply.text || '(empty reply)') : '';
       $('crSheet').innerHTML = '<h3>' + esc(x.name) + '</h3><div class="note">' + esc(x.person ? x.person + ' · ' : '') + esc(x.email) + (x.city ? ' · ' + esc([x.city, x.state].filter(Boolean).join(', ')) : '') + ' · ' + esc(campName(x.cid)) + '</div>' +
@@ -4313,29 +4318,34 @@
         (x.reply ? '<div class="card" style="white-space:pre-wrap;max-height:260px;overflow:auto;font-size:14px;line-height:1.45">' + t + '</div>'
           : '<p class="note">' + (x.replyError ? 'Couldn’t open the email: ' + esc(x.replyError) : 'No reply text found in the thread.') + '</p>') +
         (x.thread ? '<div style="margin:2px 0 6px"><a class="btn ghost small" style="text-decoration:none;display:inline-block" href="' + esc(mailLink) + '" target="_blank" rel="noopener">Open full thread in Gmail</a></div>' : '') +
-        '<label class="f">What happens next?</label><div class="row" style="flex-wrap:wrap;gap:6px">' + (x.outcomes || []).map((o) => '<button class="btn small' + (pick === o ? '' : ' ghost') + '" data-crpick="' + esc(o) + '">' + esc(o) + '</button>').join('') + '</div>' +
-        (pick ? '<p class="note">' + esc(CR_HELP[pick] || '') + '</p>' : '') + '<div id="crExtra">' + extra() + '</div>' +
-        (pick ? '<label class="f">Note <span class="note">(optional)</span></label><input type="text" id="crNote" maxlength="300">' : '') +
-        (x.outcome && pick && pick !== x.outcome ? '<p class="note" style="color:#d9a43b">Changing the outcome doesn’t undo a task or pipeline row that was already made.</p>' : '') +
+        '<label class="f">What happens next?</label><div class="row" style="flex-wrap:wrap;gap:6px">' + (x.outcomes || []).map((o) => '<button class="btn small' + (picks.indexOf(o) > -1 ? '' : ' ghost') + '" data-crpick="' + esc(o) + '">' + (picks.indexOf(o) > -1 ? '✓ ' : '') + esc(o) + '</button>').join('') + '</div>' +
+        '<p class="note">Pick every one that fits; a reply can have more than one.</p>' +
+        picks.map((pk) => '<p class="note"><b style="color:var(--text)">' + esc(pk) + ':</b> ' + esc(CR_HELP[pk] || '') + '</p>').join('') + '<div id="crExtra">' + extra() + '</div>' +
+        (picks.length ? '<label class="f">Note <span class="note">(optional)</span></label><input type="text" id="crNote" maxlength="300" value="' + esc(vals.note || '') + '">' : '') +
+        (x.outcome && crSplit(x.outcome).some((o) => picks.indexOf(o) < 0) ? '<p class="note" style="color:#d9a43b">Taking an outcome off doesn’t undo a task or pipeline row it already made.</p>' : '') +
         '<div class="err" id="crErr"></div>' +
-        '<div class="row" style="flex-wrap:wrap;margin-top:8px">' + (pick ? '<button class="btn" id="crSave">' + (x.outcome ? 'Save outcome' : 'Save & move to archive') + '</button>' : '') +
+        '<div class="row" style="flex-wrap:wrap;margin-top:8px">' + (picks.length ? '<button class="btn" id="crSave">' + (x.outcome ? 'Save outcome' + (picks.length > 1 ? 's' : '') : 'Save & move to archive') + '</button>' : '') +
         (x.status === 'Replied' ? '<button class="btn ghost" id="crOpt">Mark opt-out</button>' : '') + '<button class="btn ghost" id="crClose">Close</button></div>';
       $('crClose').onclick = closeSheet;
       if ($('crOpt')) $('crOpt').onclick = () => campOptSheet(x.id);
-      $('crSheet').querySelectorAll('[data-crpick]').forEach((b) => { b.onclick = () => { pick = b.dataset.crpick; draw(); }; });
+      $('crSheet').querySelectorAll('[data-crpick]').forEach((b) => { b.onclick = () => { keep(); const o = b.dataset.crpick, i = picks.indexOf(o); if (i > -1) picks.splice(i, 1); else picks.push(o); picks.sort((a, c) => (x.outcomes || []).indexOf(a) - (x.outcomes || []).indexOf(c)); draw(); }; });
       $('crSheet').querySelectorAll('[data-crlink]').forEach((b) => { b.onclick = () => { $('crSheet').querySelectorAll('[data-crlink]').forEach((c) => c.classList.toggle('on', c === b)); $('crLink').value = b.dataset.crlink; }; });
       if ($('crSave')) $('crSave').onclick = async () => {
-        const p = { outcome: pick, note: $('crNote') ? $('crNote').value.trim() : '' };
-        if ($('crLink')) p.link = $('crLink').value.trim();
-        if ($('crDate')) p.date = $('crDate').value;
-        if (pick === 'Submission form' && !/^https?:\/\/\S+$/.test(p.link || '')) { $('crErr').textContent = 'Paste the submission form link (starting with https://).'; return; }
+        const p = { outcomes: picks.slice(), per: {}, note: $('crNote') ? $('crNote').value.trim() : '' };
+        $('crSheet').querySelectorAll('[data-crdate]').forEach((i) => { (p.per[i.dataset.crdate] = p.per[i.dataset.crdate] || {}).date = i.value; });
+        if ($('crLink')) (p.per['Submission form'] = p.per['Submission form'] || {}).link = $('crLink').value.trim();
+        if (picks.length === 1) { p.outcome = picks[0]; const q = p.per[picks[0]] || {}; if (q.date) p.date = q.date; if (q.link) p.link = q.link; }
+        if (picks.indexOf('Submission form') > -1 && !/^https?:\/\/\S+$/.test((p.per['Submission form'] || {}).link || '')) { $('crErr').textContent = 'Paste the submission form link (starting with https://).'; return; }
         const b = $('crSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Saving…';
         try {
           const r = await call('campRespSet', [x.id, p]);
           closeSheet();
-          toast(pick === 'Submission form' ? (r.existing ? 'Outcome saved · band task already existed' : 'Band task made with the form link') : pick === 'Booking offer' ? (r.lead ? 'Added to the booking pipeline' : 'Outcome saved (pipeline row not added)') : 'Outcome saved');
+          const bits = [picks.join(' + ') + ' saved'];
+          if (picks.indexOf('Submission form') > -1 || picks.indexOf('Interview request') > -1) bits.push(r.existing ? 'band task already existed' : 'band task made');
+          if (picks.indexOf('Booking offer') > -1) bits.push(r.lead ? 'added to the booking pipeline' : 'pipeline row not added');
+          toast(bits.join(' · '));
           await campReload();
-        } catch (er) { if (handleAuthError(er)) return; $('crErr').textContent = er.message; b.disabled = false; b.textContent = 'Save outcome'; }
+        } catch (er) { if (handleAuthError(er)) return; $('crErr').textContent = er.message; b.disabled = false; b.textContent = 'Save'; }
       };
     };
     draw();
