@@ -517,6 +517,13 @@
     <div id="tcBody"></div>
   </section>
 
+  <!-- BANDS: onboarding tracker (Garrett only, LLC side) -->
+  <section id="bands" hidden>
+    <div class="hi">Bands</div>
+    <div id="obErr" class="err"></div>
+    <div id="obBody"></div>
+  </section>
+
   <!-- STAGE GARRETT AV (Garrett only) -->
   <section id="av" hidden>
     <div class="row" style="margin:4px 0 2px"><button class="btn ghost small" data-av="home">‹ Home</button><div class="hi" style="margin:0">Stage Garrett AV</div></div>
@@ -791,6 +798,7 @@
     $('band').hidden = !(signed && tab === 'band');
     $('av').hidden = !(signed && tab === 'av');
     $('tc').hidden = !(signed && tab === 'tc' && isAdmin());
+    $('bands').hidden = !(signed && tab === 'bands' && isAdmin());
     $('bandAdminBtn').hidden = !isAdmin();
     $('addShow').hidden = !(signed && tab === 'shows' && showsView === 'shows' && canShow('shows_edit'));
     $('addTask').hidden = !(signed && tab === 'tasks' && canAdd());
@@ -799,7 +807,7 @@
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     if (signed) syncMenu(); else { closeDrawer(); paintSide(); }
   }
-  function goTab(t) { sideFor(t); closeDrawer(); tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') { loadGigs(); setMoneyView(moneyView); refreshReviewCount(); } if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours() : loadShows()); if (t === 'band') loadBand(); if (t === 'av') loadAV(); if (t === 'tc') loadTC(); }
+  function goTab(t) { sideFor(t); closeDrawer(); tab = t; show('app'); window.scrollTo(0, 0); if (t === 'tasks') loadTasks(); if (t === 'gigs') { loadGigs(); setMoneyView(moneyView); refreshReviewCount(); } if (t === 'mail') loadMail(); if (t === 'cal') loadCal(); if (t === 'shows') (showsView === 'pipe' ? loadLeads() : showsView === 'ct' ? loadContacts() : showsView === 'tour' ? loadTours() : loadShows()); if (t === 'band') loadBand(); if (t === 'av') loadAV(); if (t === 'tc') loadTC(); if (t === 'bands') loadBands(); }
 
   async function doLogin() {
     const key = extractKey($('keyInput').value);
@@ -818,7 +826,7 @@
   }
 
   function signOut() {
-    store.del(STORE); store.del(CACHE); store.del(HCACHE_TD); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; relData = null; ctData = null; campData = null; scanData = null; admData = null; remData = null; clItems = null; infoData = null; Object.keys(RV).forEach((k) => { delete RV[k]; clearTimeout(RVT[k]); }); session = null; conData = null; mailData = null; calData = null; tasksData = null; gigsData = null;
+    store.del(STORE); store.del(CACHE); store.del(HCACHE_TD); store.del(TCACHE); store.del(GCACHE); store.del(MCACHE); store.del('sg_app_cal_v1'); store.del(SCACHE); showsData = null; leadsData = null; W9.st = null; W9.pdf = null; X.reports = null; X.health = null; X.system = null; X.tax = null; X.inbox = null; ledgerCache = null; musicData = null; merchData = null; contentData = null; bandCan = null; oiData = null; rp.data = null; relData = null; ctData = null; campData = null; scanData = null; admData = null; remData = null; clItems = null; infoData = null; Object.keys(RV).forEach((k) => { delete RV[k]; clearTimeout(RVT[k]); }); session = null; OB.list = null; conData = null; mailData = null; calData = null; tasksData = null; gigsData = null;
     $('content').innerHTML = ''; $('taskList').innerHTML = ''; $('gigList').innerHTML = ''; $('mailList').innerHTML = ''; $('calList').innerHTML = ''; $('showList').innerHTML = ''; $('gigSummary').innerHTML = ''; tab = 'home'; show('login');
   }
   function handleAuthError(e) {
@@ -6215,6 +6223,94 @@
     };
   }
 
+  // ================= BANDS (onboarding tracker, Garrett only, LLC side) — v38 =================
+  const OB = { list: null, open: '', filter: 'live' };
+  const obAgo = (d) => d == null ? '' : d <= 0 ? 'today' : d === 1 ? '1 day ago' : d + ' days ago';
+  async function loadBands() {
+    $('obErr').textContent = '';
+    if (!OB.list) $('obBody').innerHTML = '<div class="card"><div class="empty">Loading…</div></div>';
+    try { OB.list = await call('obList'); renderBands(); }
+    catch (e) { if (handleAuthError(e)) return; $('obErr').textContent = e.message; }
+  }
+  function obChips(services, all) {
+    return all.map((s) => '<button type="button" class="chip' + (services.indexOf(s) > -1 ? ' on' : '') + '" data-svc="' + esc(s) + '">' + esc(s) + '</button>').join('');
+  }
+  function renderBands() {
+    const L = OB.list, live = (b) => ['Invited', 'In progress', 'Submitted'].indexOf(b.status) > -1;
+    const rows = L.bands.filter((b) => OB.filter === 'all' ? true : OB.filter === 'live' ? live(b) : b.status === OB.filter);
+    let h = '<div class="card"><h2><span>Onboard a band</span></h2>' +
+      '<label class="f">Band name</label><input type="text" id="obBand" maxlength="120" autocomplete="off">' +
+      '<label class="f">Band email</label><input type="email" id="obEmail" autocomplete="off" inputmode="email">' +
+      '<label class="f">Contact name <span class="note">(optional)</span></label><input type="text" id="obContact" maxlength="120">' +
+      '<label class="f">Services</label><div class="chips" id="obSvcNew" style="flex-wrap:wrap">' + obChips([], L.services) + '</div>' +
+      '<label class="f">Personal note in the welcome email <span class="note">(optional)</span></label><textarea id="obNote" rows="2" maxlength="900"></textarea>' +
+      '<div class="err" id="obNewErr"></div><button class="btn" id="obSend" style="margin-top:10px;width:100%">Send checklist</button>' +
+      '<p class="note">Sends the band a private link to a step-by-step setup checklist from garrett@stagegarrett.com. Step 1 is the management agreement: send it from Money › Contracts, then link it on the band here.</p></div>';
+    h += '<div class="chips" id="obFilter">' + [['live', 'In progress'], ['Submitted', 'To review'], ['Active', 'Active'], ['Paused', 'Paused'], ['all', 'All']]
+      .map(([f, l]) => '<button type="button" class="chip' + (OB.filter === f ? ' on' : '') + '" data-f="' + f + '">' + l + '</button>').join('') + '</div>';
+    h += '<div class="card"><h2><span>Bands</span><span>' + rows.length + '</span></h2>' + (rows.length ? rows.map((b) => {
+      const pct = b.total ? Math.round(100 * b.done / b.total) : 0;
+      return '<div class="task" data-ob="' + esc(b.id) + '" style="display:block;cursor:pointer"><div class="row"><b style="flex:1">' + esc(b.band) + '</b><span>' + b.done + '/' + b.total + '</span></div>' +
+        '<div style="height:6px;background:rgba(127,127,127,.25);border-radius:9px;margin:6px 0 4px;overflow:hidden"><i style="display:block;height:100%;width:' + pct + '%;background:var(--accent,#c0392b)"></i></div>' +
+        '<div class="m"><span>' + esc(b.status) + '</span>' + (b.status !== 'Active' && b.current ? '<span>On: ' + esc(b.current) + '</span>' : '') + '<span>Last activity ' + obAgo(b.idle) + '</span>' +
+        b.flags.map((f) => '<span style="color:' + (/Stuck|not sent|Link off/.test(f) ? '#e0664f' : '#d9a43b') + '">' + esc(f) + '</span>').join('') + '</div></div>';
+    }).join('') : '<div class="empty">' + (L.bands.length ? 'No bands in this list.' : 'No bands yet. Send the first checklist above.') + '</div>') + '</div>';
+    $('obBody').innerHTML = h;
+    $('obSvcNew').onclick = (e) => { const c = e.target.closest('.chip'); if (c) c.classList.toggle('on'); };
+    $('obFilter').onclick = (e) => { const c = e.target.closest('.chip'); if (!c) return; OB.filter = c.dataset.f; renderBands(); };
+    $('obBody').querySelectorAll('[data-ob]').forEach((el) => { el.onclick = () => openBand(el.dataset.ob); });
+    $('obSend').onclick = async () => {
+      const b = $('obSend'), err = $('obNewErr'); err.textContent = '';
+      const p = { band: $('obBand').value.trim(), email: $('obEmail').value.trim(), contact: $('obContact').value.trim(), note: $('obNote').value.trim(),
+        services: [...$('obSvcNew').querySelectorAll('.chip.on')].map((c) => c.dataset.svc) };
+      if (!p.band || !p.email) { err.textContent = 'Type the band name and email.'; return; }
+      b.disabled = true; b.textContent = 'Sending…';
+      try { const r = await call('obInvite', [p]); toast('Checklist sent to ' + p.email); OB.list = null; await loadBands(); openBand(r.id); }
+      catch (e) { if (handleAuthError(e)) return; err.textContent = e.message; b.disabled = false; b.textContent = 'Send checklist'; }
+    };
+  }
+  async function openBand(id) {
+    OB.open = id;
+    openSheet('<div class="empty">Loading…</div>');
+    try { renderBand(await call('obGet', [id])); }
+    catch (e) { if (handleAuthError(e)) return; openSheet('<div class="err">' + esc(e.message) + '</div><button class="btn ghost" id="obClose">Close</button>'); $('obClose').onclick = closeSheet; }
+  }
+  function obVal(f) {
+    if (f.t === 'files') { let a = []; try { a = JSON.parse(f.v || '[]'); } catch (e) { a = []; } return a.map((x) => '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.name) + '</a>').join(', '); }
+    if (f.t === 'check') return f.v === 'yes' ? 'Yes' : '';
+    if (f.t === 'link' && f.v) return '<a href="' + esc(f.v) + '" target="_blank" rel="noopener">' + esc(f.v) + '</a>';
+    return esc(f.v).replace(/\n/g, '<br>');
+  }
+  function renderBand(b) {
+    const L = OB.list || { services: [], contracts: [] };
+    const agr = b.agreement;
+    let h = '<h2 style="margin:0 0 4px">' + esc(b.band) + '</h2><div class="note">' + esc(b.contact ? b.contact + ' · ' : '') + esc(b.email) + '</div>' +
+      '<div class="m" style="margin:6px 0"><span>' + esc(b.status) + '</span><span>' + b.done + ' of ' + b.total + ' steps</span><span>Invited ' + esc(String(b.invited).slice(0, 10)) + '</span>' +
+      (b.reminders ? '<span>' + b.reminders + ' reminder' + (b.reminders > 1 ? 's' : '') + '</span>' : '') + (b.folder ? '<a href="' + esc(b.folder) + '" target="_blank" rel="noopener">Uploads folder</a>' : '') + '</div>';
+    h += '<label class="f">Services <span class="note">(tap to add or remove; added steps are emailed to the band)</span></label><div class="chips" id="obSvc" style="flex-wrap:wrap">' + obChips(b.services, L.services) + '</div>';
+    h += '<label class="f">Management agreement · ' + esc(agr.label) + '</label><div class="row"><select id="obAgr" style="flex:1"><option value="">Not linked</option>' +
+      '<option value="outside"' + (agr.state === 'signed' && !agr.number ? ' selected' : '') + '>Signed outside the app</option>' +
+      L.contracts.map((c) => '<option value="' + esc(c.number) + '"' + (agr.number === c.number ? ' selected' : '') + '>' + esc(c.number + ' · ' + c.client + ' · ' + c.status) + '</option>').join('') + '</select></div>';
+    h += '<div class="err" id="obErr2"></div><div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">' +
+      (b.status !== 'Active' ? '<button class="btn ghost small" id="obRemind">Send reminder</button><button class="btn ghost small" id="obResend">New link</button>' : '') +
+      '<button class="btn ghost small" id="obLink">' + (b.linkOn ? 'Turn link off' : 'Turn link on') + '</button>' +
+      (b.status === 'Paused' ? '<button class="btn ghost small" data-st="In progress">Resume</button>' : b.status !== 'Active' ? '<button class="btn ghost small" data-st="Paused">Pause</button>' : '') +
+      (b.status === 'Submitted' ? '<button class="btn small" data-st="Active">Mark active</button>' : '') + '</div>';
+    h += b.steps.map((s) => '<div class="card" style="margin:12px 0 0"><h2><span>' + (s.done ? '✓ ' : s.current ? '▸ ' : '') + esc(s.title) + '</span><span>' + (s.done ? 'Done' : s.current ? 'Current' : '') + '</span></h2>' +
+      (s.fields.filter((f) => f.v).map((f) => '<div class="m" style="display:block;margin-top:6px"><span class="note">' + esc(f.l) + '</span><div>' + obVal(f) + '</div></div>').join('') || '<div class="empty">Nothing yet.</div>') + '</div>').join('');
+    h += '<button class="btn ghost" id="obClose" style="margin-top:14px;width:100%">Close</button>';
+    openSheet(h);
+    $('obClose').onclick = closeSheet;
+    const err = $('obErr2');
+    const act = async (fn, args, msg) => { err.textContent = ''; try { const r = await call(fn, args); if (msg) toast(msg); loadBands(); if (r && r.steps) renderBand(r); } catch (e) { if (handleAuthError(e)) return; err.textContent = e.message; } };
+    $('obSvc').onclick = (e) => { const c = e.target.closest('.chip'); if (!c) return; c.classList.toggle('on'); act('obSetServices', [b.id, [...$('obSvc').querySelectorAll('.chip.on')].map((x) => x.dataset.svc)], 'Services saved'); };
+    $('obAgr').onchange = () => act('obSetAgreement', [b.id, $('obAgr').value], 'Agreement updated');
+    if ($('obRemind')) $('obRemind').onclick = () => act('obRemind', [b.id], 'Reminder sent');
+    if ($('obResend')) $('obResend').onclick = () => act('obResend', [b.id], 'New link emailed. The old link no longer works.');
+    $('obLink').onclick = () => act('obSetLink', [b.id, !b.linkOn], b.linkOn ? 'Link turned off' : 'Link turned on');
+    $('sheet').querySelectorAll('[data-st]').forEach((x) => { x.onclick = () => act('obSetStatus', [b.id, x.dataset.st], 'Status: ' + x.dataset.st); });
+  }
+
   // ================= CONSOLE CHROME (restyle v24): sides, rack menu, status bar, motion =================
   const SIDE_KEY = 'sg_app_side';
   // Dropdown of what this app manages. kind 'llc' = the business side, 'band' = a band's pages.
@@ -6225,11 +6321,11 @@
   ];
   const HCACHE_TD = 'sg_app_cache_td_v1';
   const MENU = {
-    sg: [['home', 'Home', '⌂'], ['gigs', 'Money', '$'], ['tc', 'Time Clock', '◷'], ['mail', 'SG Mail', '✉'], ['tasks', 'LLC Tasks', '✓'], ['av', 'SG AV', '◈']],
+    sg: [['home', 'Home', '⌂'], ['gigs', 'Money', '$'], ['tc', 'Time Clock', '◷'], ['mail', 'SG Mail', '✉'], ['tasks', 'LLC Tasks', '✓'], ['bands', 'Bands', '♬'], ['av', 'SG AV', '◈']],
     td: [['home', 'Home', '⌂'], ['shows', 'Shows', '♪'], ['band', 'Band', '♫'], ['cal', 'Calendar', '▦'], ['mail', 'Band Mail', '✉'], ['tasks', 'Band Tasks', '✓']]
   };
   const DOTS = { shows: 'showDot', gigs: 'gigDot', mail: 'mailDot', cal: 'calDot', tasks: 'taskDot' };
-  const SG_ONLY = ['gigs', 'av', 'tc'], TD_ONLY = ['shows', 'band', 'cal'];
+  const SG_ONLY = ['gigs', 'av', 'tc', 'bands'], TD_ONLY = ['shows', 'band', 'cal'];
   const RM = window.matchMedia('(prefers-reduced-motion: reduce)');
   let side = store.get(SIDE_KEY) === 'td' ? 'td' : 'sg';
   const curSide = () => (isAdmin() ? side : 'td');
