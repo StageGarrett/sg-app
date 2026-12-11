@@ -4201,6 +4201,7 @@
   // campCreate({name,types,copyFrom,cap}) -> {id}  campBuild(cid) -> {added,note}  campBuildAll() -> [{added}]  campTest(cid) -> {to}  campSetStatus(cid,status)  campApproveAll(cid) -> {approved}
   // campSend(cid) / campSendAll() -> {sent,errors,left,paused}  campSaveFills(map) -> {refreshed,kept}  campClear(cid|'') -> {removed}  campReset(cid) -> {removed,added,note}  campSetRow(id,patch)  campSaveTemplate(cid,p) -> {refreshed,kept}
   const CAMP_VERTICALS = ['Radio', 'Press', 'Label', 'Playlisting', 'Festival', 'Booking Agency', 'Management', 'Industry', 'Venue', 'Band', 'Design', 'Email List'];
+  let respSelOn = false, respPickIds = []; const respSel = new Set(); // multi-select in the response tabs (Dec 11)
   let campData = null, campSelId = '', campView = 'batch', fillsOpen = null, campTab = 'live', campArchOpen = '';
   const TOUCH_ = { 'Fresh lead · 1/3': ['Fresh lead 1/3', '#2e9d5b', '#fff', 'fresh'], 'Retouch · 2/3': ['Retouch 2/3', '#e3a21a', '#1d1a12', 'retouch'], 'Retouch · 3/3': ['Retouch 3/3 · last', '#d9483b', '#fff', 'retouch'],
     'Reply · in conversation': ['Reply', '#3b7fd9', '#fff', 'other'], 'Advance': ['Advance', '#8a5cd6', '#fff', 'other'], 'Other': ['Other', '#6f747c', '#fff', 'other'] };
@@ -4257,11 +4258,19 @@
       h += campView === 'rarch'
         ? '<p class="note">Handled replies. Tap one to read it again or change its outcome.</p>'
         : '<p class="note">New replies land here. Tap one to read it and pick what happens next; it then moves to the archive.</p>';
+      const pickable = list.filter((r) => r.status === 'Replied'), pickIds = pickable.map((r) => r.id); respPickIds = pickIds;
+      Array.from(respSel).forEach((id) => { if (pickIds.indexOf(id) < 0) respSel.delete(id); });
+      if (!pickable.length) respSelOn = false;
+      const allOn = pickable.length > 0 && respSel.size === pickable.length;
+      if (pickable.length) h += '<div class="row" style="flex-wrap:wrap;margin:0 0 8px">' + (respSelOn
+        ? '<button class="btn small" data-crbulk="set"' + (respSel.size ? '' : ' disabled') + '>Set outcome (' + respSel.size + ')</button><button class="btn ghost small" data-crbulk="all">' + (allOn ? 'Select none' : 'Select all (' + pickable.length + ')') + '</button><button class="btn ghost small" data-crbulk="cancel">Cancel</button>'
+        : '<button class="btn ghost small" data-crbulk="on">Select</button>') + '</div>';
       h += list.length ? '<div class="card">' + list.map((r) => {
-        const tap = r.status === 'Replied';
-        return '<div class="task"' + (tap ? ' data-cpresp="' + esc(r.id) + '" style="display:block;cursor:pointer"' : ' style="display:block"') + '><div class="row"><b style="flex:1">' + esc(r.name) + '</b><span class="note">' + esc(r.sentAt) + '</span></div>' +
+        const tap = r.status === 'Replied', ck = respSelOn && tap, on = ck && respSel.has(r.id);
+        const box = ck ? '<span style="flex:0 0 22px;height:22px;border-radius:6px;border:2px solid ' + (on ? 'var(--accent,#2e7df6)' : 'var(--muted,#888)') + ';background:' + (on ? 'var(--accent,#2e7df6)' : 'transparent') + ';color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:14px;margin-right:8px">' + (on ? '✓' : '') + '</span>' : '';
+        return '<div class="task"' + (ck ? ' data-crsel="' + esc(r.id) + '" style="display:block;cursor:pointer"' : tap ? ' data-cpresp="' + esc(r.id) + '" style="display:block;cursor:pointer"' : ' style="display:block"') + '><div class="row" style="align-items:center">' + box + '<b style="flex:1">' + esc(r.name) + '</b><span class="note">' + esc(r.sentAt) + '</span></div>' +
           '<div class="m"><span>' + esc(r.status) + '</span>' + (r.outcome ? '<b style="color:var(--text)">' + esc(r.outcome) + '</b>' : (tap ? '<b style="color:#d9a43b">Needs a decision</b>' : '')) + '<span>' + esc(r.email) + '</span>' + (multi && !sel ? '<span>' + esc(campName(r.cid)) + '</span>' : '') + '</div>' +
-          respNote(r) + (tap ? '<div class="m"><span>' + (r.outcome ? 'Tap to read or change' : 'Tap to read the reply') + ' ›</span></div>' : '') +
+          respNote(r) + (tap && !ck ? '<div class="m"><span>' + (r.outcome ? 'Tap to read or change' : 'Tap to read the reply') + ' ›</span></div>' : '') +
           (tap ? '' : '<div class="row" style="flex-wrap:wrap;margin-top:6px">' + respButtons(r) + '</div>') + '</div>';
       }).join('') + '</div>'
         : '<div class="card"><div class="empty">' + (campView === 'rarch' ? 'Nothing handled yet.' : 'No new replies. Replies are checked every hour.') + '</div></div>';
@@ -4327,6 +4336,67 @@
           toast(pick === 'Submission form' ? (r.existing ? 'Outcome saved · band task already existed' : 'Band task made with the form link') : pick === 'Booking offer' ? (r.lead ? 'Added to the booking pipeline' : 'Outcome saved (pipeline row not added)') : 'Outcome saved');
           await campReload();
         } catch (er) { if (handleAuthError(er)) return; $('crErr').textContent = er.message; b.disabled = false; b.textContent = 'Save outcome'; }
+      };
+    };
+    draw();
+  }
+  // Multi-select (Dec 11): pick several replies in Active responses or the archive and give them one outcome.
+  // Saves one at a time through campRespSet, so each reply gets exactly what a single save would do.
+  // Submission form is left out: each one needs that contact's own form link.
+  const CR_DATED = { 'Interested': ['Follow up by', 14], 'Not now': ['Retouch after', 90], 'Booking offer': ['Offered date', 0], 'Interview request': ['Interview date', 0], 'Review / feature': ['Run date', 0], 'Premiere': ['Premiere date', 0] };
+  function respBulkAct(a) {
+    const C = campData; if (!C) return;
+    if (a === 'on') { respSelOn = true; respSel.clear(); campRender(); return; }
+    if (a === 'cancel') { respSelOn = false; respSel.clear(); campRender(); return; }
+    if (a === 'all') {
+      const allOn = respPickIds.length && respPickIds.every((id) => respSel.has(id));
+      respSel.clear(); if (!allOn) respPickIds.forEach((id) => respSel.add(id));
+      campRender(); return;
+    }
+    if (a === 'set' && respSel.size) respBulkSheet();
+  }
+  function respBulkSheet() {
+    const C = campData, rows = C.responses.filter((r) => respSel.has(r.id));
+    if (!rows.length) return;
+    const all = []; (C.campaigns || []).forEach((c) => (c.outcomes || []).forEach((o) => { if (all.indexOf(o) < 0) all.push(o); }));
+    const base = all.length ? all : ['Added', 'Wants files', 'Passed', 'Interested', 'Booking offer', 'Not now'];
+    const allowed = (cid) => { const c = (C.campaigns || []).find((x) => x.id === cid); return c && c.outcomes && c.outcomes.length ? c.outcomes : base; };
+    let opts = base.filter((o) => rows.every((r) => allowed(r.cid).indexOf(o) > -1));
+    const hadForm = opts.indexOf('Submission form') > -1; opts = opts.filter((o) => o !== 'Submission form');
+    const handled = rows.filter((r) => r.outcome).length;
+    let pick = '';
+    openSheet('<div id="crbSheet"></div>');
+    const draw = () => {
+      const d = CR_DATED[pick];
+      $('crbSheet').innerHTML = '<h3>Set outcome for ' + rows.length + ' repl' + (rows.length === 1 ? 'y' : 'ies') + '</h3>' +
+        '<div class="note" style="max-height:96px;overflow:auto">' + rows.map((r) => esc(r.name)).join(' · ') + '</div>' +
+        '<label class="f">What happens next?</label><div class="row" style="flex-wrap:wrap;gap:6px">' + (opts.length ? opts.map((o) => '<button class="btn small' + (pick === o ? '' : ' ghost') + '" data-crbpick="' + esc(o) + '">' + esc(o) + '</button>').join('') : '<span class="note">These replies are from campaigns with no outcome in common. Select replies from one campaign at a time.</span>') + '</div>' +
+        (pick ? '<p class="note">' + esc(CR_HELP[pick] || '') + '</p>' : '') +
+        (d ? '<label class="f">' + esc(d[0]) + (d[1] ? '' : ' <span class="note">(optional)</span>') + '</label><input type="date" id="crbDate" value="' + (d[1] ? plusDays(d[1]) : '') + '"><p class="note">Same date for all of them.</p>' : '') +
+        (pick ? '<label class="f">Note <span class="note">(optional, added to each)</span></label><input type="text" id="crbNote" maxlength="300">' : '') +
+        (hadForm ? '<p class="note">Submission form isn’t offered here: each one needs that contact’s own form link. Open the reply to set it.</p>' : '') +
+        (handled && pick ? '<p class="note" style="color:#d9a43b">' + handled + ' of these already ' + (handled === 1 ? 'has' : 'have') + ' an outcome. Changing it doesn’t undo a task or pipeline row that was already made.</p>' : '') +
+        '<div class="err" id="crbErr"></div>' +
+        '<div class="row" style="flex-wrap:wrap;margin-top:8px">' + (pick ? '<button class="btn" id="crbSave">Save for all ' + rows.length + '</button>' : '') + '<button class="btn ghost" id="crbClose">Close</button></div>';
+      $('crbClose').onclick = closeSheet;
+      $('crbSheet').querySelectorAll('[data-crbpick]').forEach((b) => { b.onclick = () => { pick = b.dataset.crbpick; draw(); }; });
+      if ($('crbSave')) $('crbSave').onclick = async () => {
+        const p = { outcome: pick, note: $('crbNote') ? $('crbNote').value.trim() : '' };
+        if ($('crbDate') && $('crbDate').value) p.date = $('crbDate').value;
+        const b = $('crbSave'), cl = $('crbClose'); b.disabled = true; cl.disabled = true;
+        const fails = []; let ok = 0;
+        for (let i = 0; i < rows.length; i++) {
+          b.innerHTML = '<span class="spin"></span> Saving ' + (i + 1) + ' of ' + rows.length + '…';
+          try { await call('campRespSet', [rows[i].id, p]); ok++; }
+          catch (er) { if (handleAuthError(er)) return; fails.push({ r: rows[i], m: er.message }); }
+        }
+        respSel.clear(); respSelOn = false;
+        try { await campReload(); } catch (er) { /* list refreshes on next open */ }
+        if (!fails.length) { closeSheet(); toast(pick + ' saved for ' + ok + ' repl' + (ok === 1 ? 'y' : 'ies')); return; }
+        $('crbSheet').innerHTML = '<h3>' + ok + ' saved, ' + fails.length + ' didn’t</h3>' +
+          fails.map((f) => '<p class="note"><b style="color:var(--text)">' + esc(f.r.name) + '</b>: ' + esc(f.m) + '</p>').join('') +
+          '<p class="note">Open those replies one at a time to retry.</p><button class="btn ghost" id="crbClose2">Close</button>';
+        $('crbClose2').onclick = closeSheet;
       };
     };
     draw();
@@ -4492,8 +4562,10 @@
   $('mailList').addEventListener('click', (e) => {
     if (mailSrc !== 'camp') return;
     const tb = e.target.closest('[data-cptab]'); if (tb) { campTab = tb.dataset.cptab; campRender(); return; }
-    const s2 = e.target.closest('[data-cpsel]'); if (s2) { campSelId = s2.dataset.cpsel; campRender(); return; }
-    const v = e.target.closest('[data-cpview]'); if (v) { campView = v.dataset.cpview; campRender(); return; }
+    const s2 = e.target.closest('[data-cpsel]'); if (s2) { campSelId = s2.dataset.cpsel; respSel.clear(); campRender(); return; }
+    const v = e.target.closest('[data-cpview]'); if (v) { campView = v.dataset.cpview; respSelOn = false; respSel.clear(); campRender(); return; }
+    const cb = e.target.closest('[data-crbulk]'); if (cb) { e.stopPropagation(); respBulkAct(cb.dataset.crbulk); return; }
+    const cs = e.target.closest('[data-crsel]'); if (cs) { const id = cs.dataset.crsel; if (respSel.has(id)) respSel.delete(id); else respSel.add(id); campRender(); return; }
     const b = e.target.closest('[data-cp]'); if (b) { e.stopPropagation(); campAction(b); return; }
     const rr = e.target.closest('[data-cpresp]'); if (rr) { campRespOpen(rr.dataset.cpresp); return; }
     const r = e.target.closest('[data-cprow]'); if (r) campOpen(r.dataset.cprow);
