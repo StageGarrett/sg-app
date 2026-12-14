@@ -3268,6 +3268,8 @@
   function renderMusic() {
     const d = musicData || { songs: [], setlists: [] };
     let h = '<div class="seg" id="musicSeg"><button data-mv="sets" class="' + (musicView === 'sets' ? 'on' : '') + '">Setlists</button><button data-mv="songs" class="' + (musicView === 'songs' ? 'on' : '') + '">Songs</button><button data-mv="rel" class="' + (musicView === 'rel' ? 'on' : '') + '">Releases</button></div>';
+    const V = d.visits;
+    h = '<div class="card"><h2>Website visits · twisteddragon.rocks</h2><div class="stats">' + stat(V ? Number(V.visits).toLocaleString() : '—', 'Last week', '') + stat(V ? Number(V.allVisits).toLocaleString() : '—', 'All time', '') + '</div>' + (V ? '' : '<div class="note">First weekly count arrives Monday.</div>') + '</div>' + h;
     if (musicView === 'rel') { $('bandList').innerHTML = h + releaseListHtml(); return; }
     if (musicView === 'sets') {
       if (bandOK('setlists')) h += '<button class="btn ghost small" data-bx="newSet" style="margin:6px 0">+ Setlist</button>';
@@ -5626,7 +5628,8 @@
         k('Net ' + esc(yr) + ' to date', money(ytd), money(yi) + ' in · ' + money(ye) + ' out', ytd < 0 ? 'neg' : '') +
         k('Tax set-aside target', money(reserve), pct + '% of ' + esc(yr) + ' net · tap to change', '', 'tax') +
         k('Unpaid invoices', money(iv.unpaidTotal), (iv.sentCount || 0) + ' sent' + (iv.overdueCount ? ' · ' + iv.overdueCount + ' overdue' : '') + (iv.draftCount ? ' · ' + iv.draftCount + ' draft' : ''), '', 'inv') +
-        k('Review flags', esc(M.flagged || 0), 'open in the Ledger', M.flagged ? 'neg' : '', 'flags') + k('Miles ' + esc(yr), (Number(M.milesYtd) || 0).toLocaleString(), 'from the Mileage tab', '') + '</div>' +
+        k('Review flags', esc(M.flagged || 0), 'open in the Ledger', M.flagged ? 'neg' : '', 'flags') + k('Miles ' + esc(yr), (Number(M.milesYtd) || 0).toLocaleString(), 'from the Mileage tab', '') +
+        k('stagegarrett.com visits', M.visits ? Number(M.visits.visits).toLocaleString() : '—', M.visits ? 'last week · ' + Number(M.visits.allVisits).toLocaleString() + ' all time' : 'first weekly count arrives Monday', '') + '</div>' +
       '<div class="group-h">Last 6 months</div><div class="card"><div class="ochart">' + bars + '</div><div class="row note" style="gap:14px;margin-top:6px"><span><i class="cdot" style="background:var(--green)"></i> Money in</span><span><i class="cdot" style="background:var(--red)"></i> Money out</span><span style="margin-left:auto">Tap a month</span></div></div>' +
       '<div class="group-h">By division · ' + esc(ymLabelM(sel)) + '</div><div class="card">' + (drows ? '<table class="otbl"><tr><th>Division</th><th>In</th><th>Out</th><th>Net</th></tr>' + drows +
         '<tr class="tot"><td>Total</td><td>' + money(cur.inc) + '</td><td>' + money(cur.exp) + '</td><td class="' + (cur.net < 0 ? 'neg' : 'pos') + '">' + money(cur.net) + '</td></tr></table><div class="note" style="margin-top:6px">Tap a division to see its Ledger rows.</div>' : '<div class="empty">No transactions this month.</div>') + '</div>' +
@@ -6272,7 +6275,7 @@
   async function openBand(id) {
     OB.open = id;
     openSheet('<div class="empty">Loading…</div>');
-    try { renderBand(await call('obGet', [id])); }
+    try { renderObBand(await call('obGet', [id])); }
     catch (e) { if (handleAuthError(e)) return; openSheet('<div class="err">' + esc(e.message) + '</div><button class="btn ghost" id="obClose">Close</button>'); $('obClose').onclick = closeSheet; }
   }
   function obVal(f) {
@@ -6281,7 +6284,7 @@
     if (f.t === 'link' && f.v) return '<a href="' + esc(f.v) + '" target="_blank" rel="noopener">' + esc(f.v) + '</a>';
     return esc(f.v).replace(/\n/g, '<br>');
   }
-  function renderBand(b) {
+  function renderObBand(b) {
     const L = OB.list || { services: [], contracts: [] };
     const agr = b.agreement;
     let h = '<h2 style="margin:0 0 4px">' + esc(b.band) + '</h2><div class="note">' + esc(b.contact ? b.contact + ' · ' : '') + esc(b.email) + '</div>' +
@@ -6302,7 +6305,7 @@
     openSheet(h);
     $('obClose').onclick = closeSheet;
     const err = $('obErr2');
-    const act = async (fn, args, msg) => { err.textContent = ''; try { const r = await call(fn, args); if (msg) toast(msg); loadBands(); if (r && r.steps) renderBand(r); } catch (e) { if (handleAuthError(e)) return; err.textContent = e.message; } };
+    const act = async (fn, args, msg) => { err.textContent = ''; try { const r = await call(fn, args); if (msg) toast(msg); loadBands(); if (r && r.steps) renderObBand(r); } catch (e) { if (handleAuthError(e)) return; err.textContent = e.message; } };
     $('obSvc').onclick = (e) => { const c = e.target.closest('.chip'); if (!c) return; c.classList.toggle('on'); act('obSetServices', [b.id, [...$('obSvc').querySelectorAll('.chip.on')].map((x) => x.dataset.svc)], 'Services saved'); };
     $('obAgr').onchange = () => act('obSetAgreement', [b.id, $('obAgr').value], 'Agreement updated');
     if ($('obRemind')) $('obRemind').onclick = () => act('obRemind', [b.id], 'Reminder sent');
