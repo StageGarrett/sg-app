@@ -181,6 +181,13 @@
   .cgrid .dots{display:flex;gap:2px;flex-wrap:wrap;justify-content:center}
   .cdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--blue);vertical-align:middle}
   .cdot.ev{background:var(--blue)}.cdot.ld{background:var(--amber)}.cdot.bo{background:var(--red)}
+  .msgrid .cd{min-height:58px}.msgrid .cd.mshol .n{color:var(--amber)}
+  .msb{display:flex;gap:3px;margin-top:auto}
+  .msp{display:inline-flex;align-items:center;justify-content:center;width:16px;height:14px;border-radius:4px;border:1px solid var(--line);font:700 9px/1 var(--mono,monospace);font-style:normal;color:var(--muted);vertical-align:middle;cursor:pointer}
+  .msp.past{opacity:.35}.msp.op{border-color:var(--amber);color:var(--amber)}.msp.of{background:#24364f;border-color:var(--blue);color:#cfe1ff}
+  .msp.bk{background:var(--green);border-color:var(--green);color:#0b1a12}.msp.lc{background:#43191d;border-color:var(--red);color:#ff8a8d}.msp.cx{opacity:.3}
+  .msch .cdot{width:8px;height:8px}
+  .msm{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:13px;color:var(--muted);margin:4px 0}.msm b{color:var(--text)}
   /* money overview (8h) */
   .ogrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
   .okpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
@@ -881,7 +888,7 @@
     }
   }
 
-  function renderHome(d) { $('content').innerHTML = d.kind === 'admin' ? renderAdmin(d) : renderMember(d); if (d.kind === 'admin') w9Card(); }
+  function renderHome(d) { $('content').innerHTML = d.kind === 'admin' ? renderAdmin(d) : renderMember(d); if (d.kind === 'admin') { w9Card(); msHome(); } }
   $('content').addEventListener('click', (e) => { const c = e.target.closest('[data-go]'); if (c) goTab(c.dataset.go); });
 
   function renderAdmin(d) {
@@ -911,6 +918,7 @@
     let h = '<div class="sub" style="margin:-2px 0 8px">' + esc(hello) + ' · ' + esc(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })) + '</div>';
     h += '<div class="card"' + (n0 ? ' data-homegig="' + esc(n0.id) + '"' : ' data-attn="owed"') + ' style="cursor:pointer"><h2>Next gig</h2>' + (n0 ? '<div class="big" style="font-size:22px">' + esc(n0.title) + '</div><div class="sub">' +
       esc((n0.date === t ? 'Today' : daysUntil(n0.date) === 1 ? 'Tomorrow' : dL(n0.date) + ' · in ' + daysUntil(n0.date) + ' days') + (n0.start ? ' · ' + t12(n0.start) : '') + (n0.location ? ' · ' + n0.location.split(',')[0] : '')) + '</div>' : '<div class="empty">Nothing on the calendar.</div>') + '</div>';
+    h += '<div id="msHome"></div>';
     h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0">' +
       kpi('owed', 'Owed to you', money(owedAmt), owedGigs.length + ' gig' + (owedGigs.length === 1 ? '' : 's') + (noPay ? ' · ' + noPay + ' no pay set' : ''), '', owedAmt ? 'color:var(--amber)' : '') +
       kpi('money', 'Net this month', money(inc - exp), money(inc) + ' in · ' + money(exp) + ' out', inc - exp < 0 ? 'neg' : 'pos') +
@@ -6095,6 +6103,8 @@
   const tcPin = (l, lab) => l ? '<a href="' + tcMap(l) + '" target="_blank" rel="noopener" style="color:var(--accent,#6f9fd8)">' + lab + ' 📍±' + (l.acc || '?') + 'm</a>' : '<span>' + lab + ' · no location</span>';
   const tcDur = (mins) => { mins = Math.max(0, Math.round(mins)); return Math.floor(mins / 60) + 'h ' + String(mins % 60).padStart(2, '0') + 'm'; };
   const tcLocal = (iso) => { if (!iso) return ''; const d = new Date(iso); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+  const tcFlagOf = (e) => { const f = e && (e.events || []).find((x) => x.t === 'in' || x.t === 'manual'); return (f && f.flags) || {}; };
+  const tcFlagVals = (pre) => { const o = {}; ['travel', 'overnight', 'emergency'].forEach((k) => { const el = $(pre + k); o[k] = !!(el && el.checked); }); return o; };
   function tcGPS() {
     return new Promise((res) => {
       if (!navigator.geolocation) return res({ loc: null, err: 'This browser has no location access.' });
@@ -6131,6 +6141,8 @@
         '<label class="f">Job / site</label><input type="text" id="tcJob" value="' + esc(last.job || '') + '">' +
         '<div class="row"><div style="flex:1"><label class="f">Rate $/hr <span class="note">(optional)</span></label><input type="text" inputmode="decimal" id="tcRate" value="' + (last.rate ? esc(last.rate) : '') + '"></div></div>' +
         '<label class="f">Note <span class="note">(optional)</span></label><input type="text" id="tcNote" maxlength="300">' +
+        '<div class="chips" style="flex-wrap:wrap;margin-top:8px">' + [['travel', 'Travel'], ['overnight', 'Overnight stay'], ['emergency', 'Emergency call']].map(([k, l]) => '<label class="chip" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="tcF' + k + '"' + (false ? ' checked' : '') + ' style="width:18px;height:18px"> ' + l + '</label>').join('') + '</div>' +
+      '<p class="note" id="tcFFlagNote">Travel, overnight and emergency only change pricing for Music Supply Inc (agreement rates).</p>' +
         '<div class="err" id="tcActErr"></div><button class="btn" id="tcIn" style="margin-top:10px;width:100%">Clock in</button>' +
         '<p class="note" id="tcGeo">Records your GPS location when you clock in, take a break and clock out. Nothing is tracked in between.</p></div>';
     }
@@ -6159,7 +6171,7 @@
       $('tcClient').oninput = () => { const c = st.clients.find((x) => x.name.toLowerCase() === $('tcClient').value.trim().toLowerCase()); if (c) { if (c.rate) $('tcRate').value = c.rate; if (c.job && !$('tcJob').value) $('tcJob').value = c.job; } };
       $('tcIn').onclick = () => {
         if (!$('tcClient').value.trim()) { $('tcActErr').textContent = 'Who is this work for? Add the client.'; return; }
-        tcAct('tcClockIn', { client: $('tcClient').value.trim(), job: $('tcJob').value.trim(), rate: $('tcRate').value.trim(), note: $('tcNote').value.trim() }, $('tcIn'));
+        tcAct('tcClockIn', Object.assign({ client: $('tcClient').value.trim(), job: $('tcJob').value.trim(), rate: $('tcRate').value.trim(), note: $('tcNote').value.trim() }, tcFlagVals('tcF')), $('tcIn'));
       };
     }
     $('tcAdd').onclick = () => tcEdit(null);
@@ -6208,6 +6220,8 @@
       '<div class="row"><div style="flex:1"><label class="f">Break (minutes)</label><input type="text" inputmode="numeric" id="teBreak" value="' + (e ? e.breakMin : 0) + '"></div>' +
       '<div style="flex:1"><label class="f">Rate $/hr</label><input type="text" inputmode="decimal" id="teRate" value="' + (e && e.rate ? e.rate : '') + '"></div></div>' +
       '<label class="f">Notes</label><textarea id="teNotes">' + esc(e ? e.notes : '') + '</textarea>' +
+      '<div class="chips" style="flex-wrap:wrap;margin-top:8px">' + [['travel', 'Travel'], ['overnight', 'Overnight stay'], ['emergency', 'Emergency call']].map(([k, l]) => '<label class="chip" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="teF' + k + '"' + (tcFlagOf(e)[k] ? ' checked' : '') + ' style="width:18px;height:18px"> ' + l + '</label>').join('') + '</div>' +
+      '<p class="note" id="teFFlagNote">Travel, overnight and emergency only change pricing for Music Supply Inc (agreement rates).</p>' +
       (e ? '<div class="m" style="margin-top:6px">' + tcPin(e.inLoc, 'clock-in') + tcPin(e.outLoc, 'clock-out') + '</div>' : '') +
       '<div class="err" id="teErr"></div><div class="row" style="margin-top:10px"><button class="btn ghost" id="teX">Cancel</button><button class="btn" id="teSave">Save</button></div>' +
       (e ? '<button class="btn ghost" id="teDel" style="margin-top:8px;color:#d9483b">Delete shift</button>' : ''));
@@ -6215,7 +6229,7 @@
     $('teSave').onclick = async () => {
       const b = $('teSave'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
       try {
-        await call('tcSave', [{ id: e ? e.id : '', client: $('teClient').value.trim(), job: $('teJob').value.trim(), in: $('teIn').value, out: $('teOut').value, breakMin: $('teBreak').value.trim(), rate: $('teRate').value.trim(), notes: $('teNotes').value.trim() }]);
+        await call('tcSave', [Object.assign({ id: e ? e.id : '', client: $('teClient').value.trim(), job: $('teJob').value.trim(), in: $('teIn').value, out: $('teOut').value, breakMin: $('teBreak').value.trim(), rate: $('teRate').value.trim(), notes: $('teNotes').value.trim() }, tcFlagVals('teF'))]);
         closeSheet(); toast(isNew ? 'Shift added' : 'Shift saved'); loadTC();
       } catch (er) { if (handleAuthError(er)) return; $('teErr').textContent = er.message; b.disabled = false; b.textContent = 'Save'; }
     };
@@ -6225,6 +6239,209 @@
       try { await call('tcDelete', [e.id]); closeSheet(); toast('Shift deleted'); loadTC(); } catch (er) { if (handleAuthError(er)) return; $('teErr').textContent = er.message; }
     };
   }
+
+  // ================= HOME CALENDAR + MUSIC SUPPLY BLOCKS (v40, Dec 15 2026) =================
+  // Back end: Schedule.gs (schedCalendar, schedSetLayers, schedSetBlock, schedBook, schedCancel,
+  // schedDraftAvailability, schedPeriod, schedRebuildInvoice). Billing rules live on the server only.
+  // Nothing here sends email: "Draft availability" saves a Gmail draft for Garrett to review.
+  const MS = { data: null, month: '', day: '', err: '', busy: false, per: null, perKey: '', offer: null };
+  const msPad = (n) => String(n).padStart(2, '0');
+  const msYmd = (d) => d.getFullYear() + '-' + msPad(d.getMonth() + 1) + '-' + msPad(d.getDate());
+  const msLong = (s) => { const d = toDate(s); return d ? d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : s; };
+  const msShort = (s) => { const d = toDate(s); return d ? d.toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' }) : s; };
+  const msIsBlockEv = (e) => /\[SG-BLOCK /.test(e.details || '') || /^Music Supply · /.test(e.title || '');
+  const MS_ST = { Open: 'op', Offered: 'of', Booked: 'bk', 'Late cancel': 'lc', Cancelled: 'cx', Released: 'cx' };
+  function msRange() {
+    const [y, m] = MS.month.split('-').map(Number), first = new Date(y, m - 1, 1);
+    const from = new Date(y, m - 1, 1 - first.getDay()), to = new Date(from.getTime()); to.setDate(to.getDate() + 41);
+    return { from: msYmd(from), to: msYmd(to) };
+  }
+  function msWorkId() { const c = MS.data && MS.data.calendars.find((x) => x.kind === 'work'); return c ? c.id : ''; }
+  function msOn(id) { const c = MS.data && MS.data.calendars.find((x) => x.id === id); return !!(c && c.on); }
+  function msBlocks(day) { return ((MS.data && MS.data.blocks) || []).filter((b) => b.date === day && b.status !== 'Cancelled' && b.status !== 'Released'); }
+  function msBlock(day, n) { return msBlocks(day).find((b) => b.block === n) || null; }
+  function msEvents(day) {
+    const D = MS.data; if (!D) return [];
+    const on = {}; D.calendars.forEach((c) => { on[c.id] = c.on; });
+    return D.events.filter((e) => on[e.cal] && e.date <= day && (e.endDate || e.date) >= day && !(e.type === 'work' && msIsBlockEv(e)))
+      .sort((a, b) => (a.allDay ? '0' : '1' + (a.start24 || '')).localeCompare(b.allDay ? '0' : '1' + (b.start24 || '')));
+  }
+  function msColor(id) { const c = MS.data.calendars.find((x) => x.id === id); return (c && c.color) || 'var(--blue)'; }
+
+  async function msLoad() {
+    if (!MS.month) MS.month = ymd(new Date()).slice(0, 7);
+    const r = msRange(); MS.err = '';
+    try {
+      const d = await call('schedCalendar', [r]);
+      MS.data = d;
+      MS.offer = d.offerPeriod;
+      msRender();
+      msLoadPeriod();
+    } catch (e) { if (handleAuthError(e)) return; MS.err = e.message; msRender(); }
+  }
+  async function msLoadPeriod() {
+    try {
+      const key = (MS.data && MS.data.today) ? msPeriodKey(MS.data.today) : '';
+      MS.per = await call('schedPeriod', [{ period: key }]); MS.perKey = key; msRender();
+    } catch (e) { if (handleAuthError(e)) return; MS.per = { error: e.message }; msRender(); }
+  }
+  function msPeriodKey(day) { return day.slice(0, 7) + '-' + (Number(day.slice(8, 10)) <= 15 ? 'A' : 'B'); }
+
+  function msHome() {
+    const host = $('msHome'); if (!host) return;
+    if (!MS.data) { host.innerHTML = '<div class="card"><h2>Calendar</h2>' + (MS.err ? '<div class="err">' + esc(MS.err) + '</div>' : '<div class="empty">Loading…</div>') + '</div>'; if (!MS.err) msLoad(); return; }
+    msRender(); msLoad();
+  }
+  function msRender() {
+    const host = $('msHome'); if (!host) return;
+    const D = MS.data;
+    if (!D) { host.innerHTML = '<div class="card"><h2>Calendar</h2>' + (MS.err ? '<div class="err">' + esc(MS.err) + '</div>' : '<div class="empty">Loading…</div>') + '</div>'; return; }
+    const [y, m] = MS.month.split('-').map(Number), first = new Date(y, m - 1, 1), dow = first.getDay();
+    const today = D.today, work = msOn(msWorkId());
+    const chips = D.calendars.filter((c) => c.kind !== 'blocks').map((c) => '<button type="button" class="chip msch' + (c.on ? ' on' : '') + '" data-mslayer="' + esc(c.id) + '"' + (c.error ? ' title="' + esc(c.error) + '"' : '') + '><i class="cdot" style="background:' + esc(c.color || 'var(--blue)') + '"></i> ' + esc(c.name) + '</button>').join('');
+    let cells = '';
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(y, m - 1, 1 - dow + i), dd = msYmd(d), wd = d.getDay();
+      if (i >= 35 && d.getMonth() !== m - 1) break;
+      const evs = msEvents(dd), hol = (D.holidays || {})[dd];
+      const dots = evs.slice(0, 4).map((e) => '<i class="cdot" style="background:' + esc(e.color && e.color.charAt(0) === '#' ? e.color : msColor(e.cal)) + '"></i>').join('');
+      let blk = '';
+      if (work && wd > 0 && wd < 6) {
+        blk = '<span class="msb">' + [1, 2].map((n) => { const b = msBlock(dd, n); return '<i class="msp ' + (b ? MS_ST[b.status] || '' : (dd < today ? 'past' : '')) + '" data-msblk="' + dd + '|' + n + '">' + n + '</i>'; }).join('') + '</span>';
+      }
+      cells += '<div class="cd' + (d.getMonth() !== m - 1 ? ' out' : '') + (dd === today ? ' today' : '') + (dd === MS.day ? ' sel' : '') + (hol ? ' mshol' : '') + '" data-msday="' + dd + '"' + (hol ? ' title="' + esc(hol) + '"' : '') + '><span class="n">' + d.getDate() + '</span><span class="dots">' + dots + '</span>' + blk + '</div>';
+    }
+    const mLabel = first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    let h = '<div class="card"><h2><span>Calendar</span>' + (MS.busy ? '<span><span class="spin"></span></span>' : '') + '</h2>' +
+      '<div class="chips" style="flex-wrap:wrap">' + chips + '</div>' +
+      '<div class="row" style="margin:6px 0 10px"><button class="icon-btn" data-msmon="-1" aria-label="Previous month">‹</button><div style="flex:1;text-align:center;font-weight:700">' + esc(mLabel) + '</div><button class="icon-btn" data-msmon="1" aria-label="Next month">›</button></div>' +
+      '<div class="cgrid msgrid">' + ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((x) => '<div class="dow">' + x + '</div>').join('') + cells + '</div>' +
+      (work ? '<div class="row note" style="gap:10px;margin:10px 2px 0;flex-wrap:wrap"><span><i class="msp"></i> Not offered</span><span><i class="msp op"></i> Open</span><span><i class="msp of"></i> Offered</span><span><i class="msp bk"></i> Booked</span><span><i class="msp lc"></i> Late cancel</span></div>' +
+        '<p class="note" style="margin:6px 2px 0">Block 1 is 9a–1p, Block 2 is 1p–5p. Tap a block to open it, book it or cancel it.</p>' : '') +
+      (MS.err ? '<div class="err">' + esc(MS.err) + '</div>' : '') + '</div>';
+    if (MS.day) h += msDayCard(MS.day);
+    h += msPeriodCard();
+    host.innerHTML = h;
+  }
+  function msDayCard(day) {
+    const D = MS.data, evs = msEvents(day), hol = (D.holidays || {})[day], wd = toDate(day).getDay();
+    let h = '<div class="card"><h2><span>' + esc(msLong(day)) + '</span><span data-msclose="1" style="cursor:pointer">✕</span></h2>' + (hol ? '<div class="tip">' + esc(hol) + ' (holiday rate)</div>' : '');
+    if (msOn(msWorkId()) && wd > 0 && wd < 6) {
+      h += [1, 2].map((n) => {
+        const b = msBlock(day, n), lab = (D.terms.blocks[n] || {}).label || 'Block ' + n;
+        return '<div class="task" data-msblk="' + day + '|' + n + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(lab) + '</div><div class="m">' +
+          '<span>' + esc(b ? b.status + (b.job ? ' · ' + b.job : '') : (day < D.today ? 'Not offered' : 'Not offered · tap to open')) + '</span>' + (b && b.invoice ? '<span>' + esc(b.invoice) + '</span>' : '') + '</div></div>' +
+          '<div class="li-right"><i class="msp ' + (b ? MS_ST[b.status] || '' : '') + '"></i></div></div>';
+      }).join('');
+    }
+    h += evs.length ? evs.map((e) => '<div class="task"><div class="li-main"><div class="t"><i class="cdot" style="background:' + esc(msColor(e.cal)) + '"></i> ' + esc(e.title) + '</div><div class="m"><span>' + esc(e.allDay ? 'All day' : (e.start || '') + (e.end ? '–' + e.end : '')) + '</span>' +
+      '<span>' + esc((D.calendars.find((c) => c.id === e.cal) || {}).name || '') + '</span>' + (e.location ? '<span>' + esc(e.location.split(',')[0]) + '</span>' : '') + '</div></div></div>').join('')
+      : '<div class="empty">Nothing else on the calendars you have switched on.</div>';
+    return h + '</div>';
+  }
+  function msPeriodCard() {
+    const D = MS.data, o = MS.offer, P = MS.per;
+    let h = '<div class="card"><h2><span>Music Supply</span><span>SG Audio-Visual</span></h2>';
+    if (o) {
+      const open = (D.blocks || []).filter((b) => b.period === o.key && (b.status === 'Open' || b.status === 'Offered'));
+      const inView = o.start >= msRange().from && o.end <= msRange().to;
+      h += '<div class="note">Next availability email</div><div style="font-weight:700;font-size:16px">' + esc(o.label) + '</div>' +
+        '<div class="msm"><span>Due ' + esc(msShort(o.offerBy)) + '</span><span>' + (inView ? open.length + ' open block' + (open.length === 1 ? '' : 's') : 'open blocks in ' + esc(toDate(o.start).toLocaleDateString('en-US', { month: 'long' }))) + '</span></div>' +
+        '<button class="btn" id="msDraft" style="margin-top:10px;width:100%">Draft availability email</button>' +
+        '<p class="note">Saves a Gmail draft from av@stagegarrett.com to Mark. Nothing is sent until you send it from Gmail.</p>';
+    }
+    if (P && P.error) h += '<div class="err">' + esc(P.error) + '</div>';
+    else if (P && P.period) {
+      const bk = (P.blocks || []).filter((b) => b.status === 'Booked' || b.status === 'Late cancel').sort((a, b) => (a.date + a.block).localeCompare(b.date + b.block));
+      const today = D.today;
+      h += '<div class="group-h" style="margin-top:14px">This period · ' + esc(P.period.label) + '</div>' +
+        '<div class="msm"><span>Billed so far <b style="color:var(--text)">' + esc(money(P.total)) + '</b></span><span>Invoice ' + esc(P.invoice ? P.invoice.number + ' · ' + P.invoice.status : 'not started') + '</span><span>Due ' + esc(msShort(P.period.due)) + '</span></div>' +
+        (bk.length ? bk.map((b) => '<div class="msm"><span>' + esc(msShort(b.date)) + ' · Block ' + b.block + (b.job ? ' · ' + esc(b.job) : '') + '</span><span>' +
+          esc(b.status === 'Late cancel' ? 'Late cancel · block minimum billed' : b.date > today ? 'Booked, bills after the day' : 'Booked · on the invoice') + '</span></div>').join('') : '<div class="empty">No booked blocks this period.</div>') +
+        '<div class="row" style="margin-top:10px"><button class="btn ghost small" id="msRebuild">Refresh invoice draft</button><button class="btn ghost small" data-go="gigs">Open invoices</button></div>' +
+        '<p class="note">Shifts from the Time Clock and booked blocks are priced on the server under the agreement. The invoice stays a draft until you send it.</p>';
+    } else h += '<div class="empty" style="margin-top:10px">Loading this period…</div>';
+    return h + '</div>';
+  }
+
+  function msBlockSheet(day, n) {
+    const D = MS.data, b = msBlock(day, n), lab = (D.terms.blocks[n] || {}).label || 'Block ' + n, past = day < D.today;
+    const jobs = D.terms.jobs || [];
+    let body = '';
+    if (!b) {
+      body = past ? '<p class="note">This day has passed.</p>' :
+        '<p class="note">Opens this block for Music Supply. It goes on the next availability email.</p><div class="row"><button class="btn" data-msact="open">Open for Music Supply</button></div>' +
+        (msBlock(day, n === 1 ? 2 : 1) ? '' : '<button class="btn ghost small" data-msact="openboth" style="margin-top:8px">Open the full day (both blocks)</button>');
+    } else if (b.status === 'Open' || b.status === 'Offered') {
+      body = '<p class="note">' + (b.status === 'Offered' ? 'Offered on ' + esc(b.offeredOn) + '.' : 'Open, not on an email yet.') + ' When Mark locks it in, mark it booked.</p>' +
+        '<label class="f">Job</label><select id="msJob">' + jobs.map((j) => '<option>' + esc(j) + '</option>').join('') + '<option value="">Not set</option></select>' +
+        '<div class="row" style="margin-top:10px"><button class="btn ghost" data-msact="take">Take it back</button><button class="btn" data-msact="book">Mark booked</button></div>';
+    } else if (b.status === 'Booked') {
+      body = '<p class="note">Booked' + (b.job ? ' for ' + esc(b.job) : '') + '. It’s on SG Work and ' + (day > D.today ? 'bills after the day.' : 'on the period invoice draft.') + '</p>' +
+        '<p class="note">If Music Supply cancels after the period starts, the block minimum stays on the invoice. Cancelling it yourself never bills.</p>' +
+        '<div class="row"><button class="btn ghost" data-msact="cxme">Cancelled by me</button><button class="btn ghost" data-msact="cxclient">Cancelled by Music Supply</button></div>';
+    } else body = '<p class="note">' + esc(b.status) + (b.notes ? ' · ' + esc(b.notes) : '') + '</p>';
+    openSheet('<div id="msSheet" data-day="' + day + '" data-n="' + n + '"><h3>' + esc(lab) + '</h3><div class="note">' + esc(msLong(day)) + ((D.holidays || {})[day] ? ' · ' + esc(D.holidays[day]) : '') + '</div>' +
+      body + '<div class="err" id="msErr"></div><button class="btn ghost" data-msact="close" style="margin-top:10px;width:100%">Close</button></div>');
+  }
+  async function msAct(act, btn) {
+    const sh = $('msSheet'); if (!sh) return;
+    const day = sh.dataset.day, n = Number(sh.dataset.n), b = msBlock(day, n);
+    if (act === 'close') { closeSheet(); return; }
+    if ((act === 'cxme' || act === 'cxclient' || act === 'take') && btn.dataset.arm !== '1') { btn.dataset.arm = '1'; btn.textContent = 'Tap again to confirm'; return; }
+    btn.disabled = true; const was = btn.textContent; btn.innerHTML = '<span class="spin"></span>';
+    try {
+      if (act === 'open') await call('schedSetBlock', [{ date: day, block: n, open: true }]);
+      else if (act === 'openboth') { await call('schedSetBlock', [{ date: day, block: 1, open: true }]); await call('schedSetBlock', [{ date: day, block: 2, open: true }]); }
+      else if (act === 'take') await call('schedSetBlock', [{ date: day, block: n, open: false }]);
+      else if (act === 'book') await call('schedBook', [{ ids: [b.id], job: $('msJob') ? $('msJob').value : '' }]);
+      else if (act === 'cxme') await call('schedCancel', [{ id: b.id, by: 'garrett' }]);
+      else if (act === 'cxclient') await call('schedCancel', [{ id: b.id, by: 'client' }]);
+      closeSheet();
+      toast({ open: 'Block opened', openboth: 'Full day opened', take: 'Block taken back', book: 'Booked and added to SG Work', cxme: 'Block cancelled', cxclient: 'Cancellation recorded' }[act]);
+      MS.day = day; msLoad();
+    } catch (e) { if (handleAuthError(e)) return; if ($('msErr')) $('msErr').textContent = e.message; btn.disabled = false; btn.textContent = was; }
+  }
+  function msDraftSheet() {
+    const o = MS.offer; if (!o) return;
+    openSheet('<div id="msDraftSheet"><h3>Availability for ' + esc(o.label) + '</h3><p class="note">Lists every open block for ' + esc(msShort(o.start)) + ' to ' + esc(msShort(o.end)) + ' and marks them offered. It saves as a Gmail draft from av@stagegarrett.com to Mark Dodd. You review and send it from Gmail.</p>' +
+      '<div class="err" id="msDErr"></div><div class="row"><button class="btn ghost" id="msDX">Cancel</button><button class="btn" id="msDGo">Save draft</button></div></div>');
+    $('msDX').onclick = closeSheet;
+    $('msDGo').onclick = async () => {
+      const b = $('msDGo'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try {
+        const r = await call('schedDraftAvailability', [{ period: o.key }]);
+        $('msDraftSheet').innerHTML = '<h3>Draft saved</h3><p>' + r.count + ' block' + (r.count === 1 ? '' : 's') + ' listed, from ' + esc(r.from) + ' to ' + esc(r.to || '(no address set)') + '.</p>' +
+          (r.warning ? '<div class="tip">' + esc(r.warning) + '</div>' : '') + '<p class="note">Open Gmail › Drafts to review and send it.</p>' +
+          '<div class="row"><a class="btn ghost" style="text-decoration:none" href="https://mail.google.com/mail/u/0/#drafts" target="_blank" rel="noopener">Open Gmail drafts</a><button class="btn" id="msDOk">Done</button></div>';
+        $('msDOk').onclick = closeSheet; msLoad();
+      } catch (e) { if (handleAuthError(e)) return; $('msDErr').textContent = e.message; b.disabled = false; b.textContent = 'Save draft'; }
+    };
+  }
+  document.addEventListener('click', (ev) => {
+    const t = ev.target;
+    if ($('msSheet') && t.closest('#msSheet [data-msact]')) { const b = t.closest('[data-msact]'); msAct(b.dataset.msact, b); return; }
+    const host = $('msHome'); if (!host || !host.contains(t)) return;
+    const blk = t.closest('[data-msblk]'); if (blk) { ev.stopPropagation(); const [d, n] = blk.dataset.msblk.split('|'); msBlockSheet(d, Number(n)); return; }
+    const ly = t.closest('[data-mslayer]');
+    if (ly) {
+      const c = MS.data.calendars.find((x) => x.id === ly.dataset.mslayer); if (!c) return;
+      c.on = !c.on; msRender();
+      call('schedSetLayers', [{ [c.id]: c.on }]).catch((e) => { if (!handleAuthError(e)) toast('Couldn’t save that switch: ' + e.message); });
+      return;
+    }
+    const mo = t.closest('[data-msmon]');
+    if (mo) { const [y, m] = MS.month.split('-').map(Number), d = new Date(y, m - 1 + Number(mo.dataset.msmon), 1); MS.month = msYmd(d).slice(0, 7); MS.day = ''; MS.busy = true; msRender(); msLoad().then(() => { MS.busy = false; msRender(); }); return; }
+    if (t.closest('[data-msclose]')) { MS.day = ''; msRender(); return; }
+    const dy = t.closest('[data-msday]'); if (dy) { MS.day = MS.day === dy.dataset.msday ? '' : dy.dataset.msday; msRender(); return; }
+    if (t.closest('#msDraft')) { msDraftSheet(); return; }
+    const rb = t.closest('#msRebuild');
+    if (rb) {
+      rb.disabled = true; rb.innerHTML = '<span class="spin"></span>';
+      call('schedRebuildInvoice', [{ period: MS.perKey }]).then((num) => { toast(num ? 'Invoice draft ' + num + ' refreshed' : 'Nothing to bill yet'); msLoadPeriod(); })
+        .catch((e) => { if (!handleAuthError(e)) toast(e.message); rb.disabled = false; rb.textContent = 'Refresh invoice draft'; });
+    }
+  });
 
   // ================= BANDS (onboarding tracker, Garrett only, LLC side) — v38 =================
   const OB = { list: null, open: '', filter: 'live' };
