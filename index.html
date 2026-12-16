@@ -4233,6 +4233,18 @@
   const campArch = () => (campData ? campData.campaigns.filter((c) => c.status === 'Archived') : []);
   const campSel = () => (campSelId && campLive().some((c) => c.id === campSelId)) ? campSelId : '';
   const campName = (id) => { const c = campData && campData.campaigns.find((x) => x.id === id); return c ? c.name : id; };
+  // Campaign % view (Dec 16). Server crPct_ counts contacts, not emails: progress = steps done / (3 x contacts),
+  // where each email sent is a step and a reply, opt-out or bounce finishes a contact. Emailed = got email 1;
+  // Replied and Wins are out of the contacts emailed. Wins = any outcome except Passed / Not now.
+  function campPctHtml(p) {
+    const f = (n) => (n > 0 && n < 10 ? (Math.round(n * 10) / 10) : Math.round(n)) + '%';
+    const prog = Math.max(0, Math.min(100, Number(p.progress) || 0));
+    const tile = (label, val, sub) => '<div style="flex:1;min-width:0;background:rgba(255,255,255,.04);border:1px solid #2b313a;border-radius:6px;padding:6px 8px"><div style="font-size:18px;font-weight:700;color:var(--text)">' + f(val) + '</div><div class="note" style="margin:0">' + esc(label) + '</div><div class="note" style="margin:0;font-size:11px">' + esc(sub) + '</div></div>';
+    return '<div style="margin:8px 0 6px">' +
+      '<div class="row" style="align-items:baseline;gap:8px"><b style="font-size:30px;line-height:1;color:var(--text)">' + Math.round(prog) + '%</b><span class="note" style="margin:0">through the campaign · ' + p.finished + ' of ' + p.contacts + ' contact' + (p.contacts === 1 ? '' : 's') + ' finished</span></div>' +
+      '<div style="height:10px;border-radius:5px;background:#2b313a;overflow:hidden;margin:6px 0 8px"><div style="height:100%;width:' + prog + '%;background:linear-gradient(90deg,#c2412c,#e9683a)"></div></div>' +
+      '<div class="row" style="gap:6px">' + tile('Emailed', p.reached, p.reachedN + ' of ' + p.contacts) + tile('Replied', p.replied, p.repliedN + ' of ' + p.reachedN) + tile('Wins', p.wins, p.winsN + ' of ' + p.reachedN) + '</div></div>';
+  }
   function campRender() {
     const el = $('mailList');
     if (!campData) { el.innerHTML = '<div class="card"><div class="empty">Loading campaigns…</div></div>'; campReload(); return; }
@@ -4251,7 +4263,8 @@
     h += shown.map((c) => { const act = c.status === 'Active';
       return '<div class="card"><div class="row"><b style="flex:1">' + esc(c.name) + '</b><span class="badge ' + (act ? 'ok' : '') + '">' + esc(c.status) + '</span></div>' +
         '<div class="note">Targets: <b>' + esc((c.types || []).join(', ') || '—') + '</b></div>' +
-        '<div class="note">' + (c.eligible == null ? '' : esc(c.eligible) + ' not yet emailed · ') + c.sent + ' sent · ' + c.replied + ' replied · ' + c.optedOut + ' opted out · ' + c.bounced + ' bounced</div>' +
+        (c.pct ? campPctHtml(c.pct) : '') +
+        '<div class="note">' + (c.eligible == null ? '' : esc(c.eligible) + ' not yet emailed · ') + c.sent + ' emails sent · ' + c.replied + ' replied · ' + c.optedOut + ' opted out · ' + c.bounced + ' bounced</div>' +
         '<div class="note">Today: ' + c.queued + ' queued · ' + c.approved + ' approved · ' + c.sentToday + '/' + c.cap + ' sent' + (c.errors ? ' · <b style="color:#d9483b">' + c.errors + ' errors</b>' : '') + '</div>' +
         (c.placeholders ? '<div class="note" style="color:#d9483b">Empty fill-ins: ' + esc((c.unfilled || []).map((b) => '[' + b + ']').join(', ')) + '. Fill them in above before sending.</div>' : '') +
         '<div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="btn ghost small" data-cp="build" data-id="' + esc(c.id) + '">Build batch</button><button class="btn ghost small" data-cp="test" data-id="' + esc(c.id) + '">Send test to me</button>' +
@@ -4485,7 +4498,8 @@
       const resp = (campData.responses || []).filter((r) => r.cid === c.id), open = campArchOpen === c.id;
       return '<div class="card"><div class="row"><b style="flex:1">' + esc(c.name) + '</b><span class="badge">Archived</span></div>' +
         '<div class="note">Targets: <b>' + esc((c.types || []).join(', ') || '—') + '</b></div>' +
-        '<div class="note">' + c.sent + ' sent · ' + c.replied + ' replied · ' + c.optedOut + ' opted out · ' + c.bounced + ' bounced</div>' +
+        (c.pct && c.pct.contacts ? campPctHtml(c.pct) : '') +
+        '<div class="note">' + c.sent + ' emails sent · ' + c.replied + ' replied · ' + c.optedOut + ' opted out · ' + c.bounced + ' bounced</div>' +
         '<div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="btn ghost small" data-cp="viewTpl" data-id="' + esc(c.id) + '">View wording</button>' +
         '<button class="btn ghost small" data-cp="archResp" data-id="' + esc(c.id) + '">' + (open ? 'Hide' : 'Replies') + ' (' + resp.length + ')</button>' +
         '<button class="btn small" data-cp="restore" data-id="' + esc(c.id) + '">Restore</button></div>' +
