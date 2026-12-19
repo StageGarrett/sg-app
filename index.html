@@ -1238,6 +1238,7 @@
     const outstanding = all.filter(invOpen).reduce((s, i) => s + invDue(i), 0);
     $('invList').innerHTML =
       '<div class="card"><h2><span>Outstanding</span><span>' + all.filter(invOpen).length + (all.filter(invOpen).length === 1 ? ' invoice' : ' invoices') + '</span></h2><div class="big ' + (outstanding ? 'warn' : '') + '">' + money(outstanding) + '</div></div>' +
+      '<button class="btn ghost" id="invPayCheck" style="margin:0 0 10px">Check Shopify payments</button>' +
       card(chips.find((c) => c[0] === invFilter)[1], list.length, list.length ? list.map((i) =>
         '<div class="task" data-inv="' + esc(i.number) + '" style="cursor:pointer"><div class="li-main"><div class="t">' + esc(i.number) + ' · ' + esc(i.client || '') + '</div>' +
         '<div class="m"><span class="badge ' + (i.status === 'Paid' ? 'st' : i.overdue ? 'over' : '') + '">' + esc(i.overdue && invOpen(i) ? 'Overdue' : (i.status || 'Draft')) + '</span>' +
@@ -1245,6 +1246,18 @@
         '<div class="li-right">' + money(i.total) + (i.status === 'Partial' ? '<div class="note warn">' + money(invDue(i)) + ' due</div>' : '') + '</div></div>').join('') : '<div class="empty">No invoices here.</div>');
   }
   $('invChips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; invFilter = c.dataset.f; renderInvoices(); });
+  $('invList').addEventListener('click', async (e) => {
+    const b = e.target.closest('#invPayCheck'); if (!b) return;
+    e.stopPropagation(); b.disabled = true; b.innerHTML = '<span class="spin"></span> Checking Shopify…';
+    try {
+      const r = (await call('sgPayCheckNow')) || {};
+      const probs = Array.isArray(r.problems) ? r.problems : (r.problems ? [r.problems] : []);
+      const rec = Number(r.recorded) || 0;
+      toast(rec ? rec + (rec === 1 ? ' payment' : ' payments') + ' recorded from Shopify' : 'No new Shopify payments' + (r.checked != null ? ' (' + r.checked + ' checked)' : ''));
+      if (probs.length) $('invErr').textContent = 'Shopify check: ' + probs.map((p) => typeof p === 'string' ? p : JSON.stringify(p)).join(' · ');
+      invData = null; loadInvoices(); if (rec) { loadGigs(); loadHome(); }
+    } catch (er) { if (handleAuthError(er)) return; $('invErr').textContent = er.message; b.disabled = false; b.textContent = 'Check Shopify payments'; }
+  });
   $('invList').addEventListener('click', (e) => { const r = e.target.closest('[data-inv]'); if (r) openInvoice(r.dataset.inv); });
 
   function openInvoice(num) {
@@ -1260,6 +1273,9 @@
       (i.venue || i.eventDate ? '<div class="note">' + esc([i.venue, i.location, i.eventDate ? 'Event ' + (dayLabel(toDate(i.eventDate)) || i.eventDate) : ''].filter(Boolean).join(' · ')) + '</div>' : '') +
       (i.sent ? '<div class="note">Sent ' + esc(i.sent) + '</div>' : '') +
       ((i.payments || []).length ? '<div class="card" style="margin:10px 0"><h2><span>Payments</span><span>' + money(i.paidAmount) + ' of ' + money(i.total) + '</span></h2><ul class="list">' + i.payments.map((p) => li(p.missing ? p.id + ' (not found in the Ledger)' : money2(p.amount) + ' · ' + dL(p.date), [p.id, p.method].filter(Boolean).join(' · '), '', '')).join('') + '</ul>' + (invOpen(i) ? '<div class="note warn">' + money(invDue(i)) + ' still due</div>' : '') + '</div>' : '') +
+      (open ? '<div class="card" style="margin:10px 0"><h2><span>Pay online (Shopify)</span><span id="iPayAmt"></span></h2>' +
+        '<div class="note" id="iPayNote" style="word-break:break-all">' + (i.payLink ? esc(i.payLink) : 'No pay link yet. Making the PDF also makes one.') + '</div>' +
+        '<div class="row" style="margin-top:8px">' + (i.payLink ? '<button class="btn ghost" id="iPayCopy">Copy pay link</button><button class="btn ghost" id="iPayOpen">Open</button>' : '<button class="btn ghost" id="iPayMake">Make pay link</button>') + '</div></div>' : '') +
       '<div class="err" id="iErr"></div>' +
       '<div class="row" style="margin-top:10px"><button class="btn ghost" id="iPdf">' + (i.pdf ? 'Open PDF' : 'Make PDF') + '</button>' +
       (open && i.status !== 'Sent' ? '<button class="btn ghost" id="iSent">Mark sent</button>' : '') + '</div>' +
@@ -1268,6 +1284,23 @@
       '<div id="iForm"></div><button class="btn ghost" id="iClose" style="margin-top:10px">Close</button>');
     $('iClose').onclick = closeSheet;
     if ($('iCon')) $('iCon').onclick = () => conStart({ invoice: i.number });
+    const payCopy = (u) => { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(String(u)).then(() => toast('Pay link copied'), () => toast('Couldn’t copy. Press and hold the link to copy it.')); else toast('Couldn’t copy. Press and hold the link to copy it.'); };
+    if ($('iPayCopy')) $('iPayCopy').onclick = () => payCopy(i.payLink);
+    if ($('iPayOpen')) $('iPayOpen').onclick = () => window.open(i.payLink, '_blank');
+    if ($('iPayMake')) $('iPayMake').onclick = async () => {
+      const b = $('iPayMake'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try {
+        const r = (await call('sgPayLink', [i.number])) || {};
+        if (!r.url) throw new Error('Shopify didn’t return a link.');
+        i.payLink = r.url;
+        $('iPayNote').textContent = r.url;
+        if (r.amount != null) $('iPayAmt').textContent = money(r.amount);
+        b.parentNode.innerHTML = '<button class="btn ghost" id="iPayCopy">Copy pay link</button><button class="btn ghost" id="iPayOpen">Open</button>';
+        $('iPayCopy').onclick = () => payCopy(i.payLink);
+        $('iPayOpen').onclick = () => window.open(i.payLink, '_blank');
+        toast(r.reused ? 'Pay link ready (existing)' : 'Pay link made');
+      } catch (e) { if (handleAuthError(e)) return; $('iErr').textContent = e.message; b.disabled = false; b.textContent = 'Make pay link'; }
+    };
     $('iPdf').onclick = async () => {
       if (i.pdf) { window.open(i.pdf, '_blank'); return; }
       const b = $('iPdf'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
